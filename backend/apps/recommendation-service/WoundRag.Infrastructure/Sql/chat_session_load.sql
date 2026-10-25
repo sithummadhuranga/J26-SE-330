@@ -8,7 +8,8 @@ SELECT s.chat_session_id AS "SessionId",
        s.corpus_version  AS "CorpusVersion",
        c.findings        AS "Findings",
        c.observed_fields AS "Observed",
-       c.withheld_fields AS "Withheld"
+       c.withheld_fields AS "Withheld",
+       c.observed_values::text AS "ValuesJson"
 FROM rag.chat_sessions s
 JOIN rag.requests r ON r.request_id = s.request_id
 JOIN rag.chat_contexts c ON c.request_id = s.request_id

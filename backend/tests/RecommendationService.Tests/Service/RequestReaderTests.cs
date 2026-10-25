@@ -89,6 +89,46 @@ public class RequestReaderTests
     }
 
     [Fact]
+    public void A_1_1_body_with_the_optional_fields_keeps_their_values()
+    {
+        var body = Valid();
+        body["contractVersion"] = "1.1";
+        body["clinicalAssessment"]!["ulcerLocation"] = "plantar_hallux";
+        body["clinicalAssessment"]!["toeDeformity"] = "flexible";
+        body["clinicalAssessment"]!["previousPlantarUlcer"] = "yes";
+        var read = Reader.Read(body.ToJsonString());
+        Assert.Empty(read.Problems);
+        Assert.Equal("plantar_hallux", read.Case!.Clinical.ValueOf(GateFields.UlcerLocation));
+        Assert.Equal("flexible", read.Case.Clinical.ValueOf(GateFields.ToeDeformity));
+        Assert.Equal("yes", read.Case.Clinical.ValueOf(GateFields.PreviousPlantarUlcer));
+    }
+
+    [Fact]
+    public void An_absent_optional_field_is_not_recorded()
+    {
+        var read = Reader.Read(Valid().ToJsonString());
+        Assert.All(GateFields.OptionalRequestFields, f => Assert.False(read.Case!.Clinical.IsRecorded(f)));
+    }
+
+    [Theory]
+    [InlineData("toeDeformity", "bent")]
+    [InlineData("previousPlantarUlcer", "maybe")]
+    public void An_optional_value_outside_the_contract_is_named(string field, string value)
+    {
+        var body = Valid();
+        body["clinicalAssessment"]![field] = value;
+        Assert.Equal($"/clinicalAssessment/{field}", Problem(body).Path);
+    }
+
+    [Fact]
+    public void An_unknown_contract_version_is_named()
+    {
+        var body = Valid();
+        body["contractVersion"] = "2.0";
+        Assert.Equal("/contractVersion", Problem(body).Path);
+    }
+
+    [Fact]
     public void A_missing_top_level_key_is_named()
     {
         var body = Valid();
@@ -123,7 +163,7 @@ public class RequestReaderTests
     }
 
     [Theory]
-    [InlineData("contractVersion", "1.1", "const")]
+    [InlineData("contractVersion", "2.0", "enum")]
     [InlineData("caseId", "case-1", "format")]
     [InlineData("capturedAt", "yesterday", "format")]
     public void A_value_of_the_wrong_kind_is_named(string field, string value, string problem)

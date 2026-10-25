@@ -70,6 +70,7 @@ public sealed class LoadCommand(RepoPaths paths, PipelineSettings settings) : IC
         Console.WriteLine($"  figures {set.Figures.Count}, links {set.FigureLinks.Count}; verified_tables {set.VerifiedTables.Count} " +
                           $"({string.Join(", ", set.VerifiedTables.GroupBy(t => t.Status).Select(g => $"{g.Key} {g.Count()}"))})");
         Console.WriteLine($"  recommendations that can be withheld (non-empty Req(d)): {set.Chunks.Count(c => c.ReqPrerequisites.Length > 0)}");
+        Console.WriteLine($"  recommendations with value rules (decision 88): {set.Chunks.Count(c => c.ReqValuesJson != "{}")}");
         if (dryRun)
         {
             Console.WriteLine("--dry-run: every row was built and cross-checked; nothing was written.");
@@ -115,7 +116,8 @@ public sealed class LoadCommand(RepoPaths paths, PipelineSettings settings) : IC
 
         var annotator = new Annotator(annotation);
         var notes = corpus.Recommendations.ToDictionary(c => c.ChunkId, annotator.Annotate);
-        var chunks = LoadRows.Chunks(corpus, notes, variant, EmbeddingCache.Read(EmbedCommand.CachePath(paths, EmbedCommand.Documents)));
+        var chunks = LoadRows.Chunks(corpus, notes, variant, EmbeddingCache.Read(EmbedCommand.CachePath(paths, EmbedCommand.Documents)),
+            annotator.Values);
         var queryRows = LoadRows.Queries(QueryTemplates.Expand(queries), EmbeddingCache.Read(EmbedCommand.CachePath(paths, EmbedCommand.Queries)));
 
         var canaryUsage = EmbeddingCache.ReadUsage(EmbedCommand.UsagePath(paths, EmbedCommand.Canaries));

@@ -129,6 +129,7 @@ public static class ResponseComposer
             ["chunkId"] = d.ChunkId,
             ["admissible"] = d.Admissible,
             ["missingFields"] = Strings(d.MissingFields),
+            ["notApplicableFields"] = Strings(d.NotApplicableFields),
         })),
     };
 

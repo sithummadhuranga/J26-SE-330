@@ -1,6 +1,7 @@
 // Plan step A7: turns one build of the corpus, the confirmed pattern files and the embedding cache into rag rows.
 // Pure: no database, no API. Every mismatch between the inputs fails here, before a transaction is opened.
 
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using IngestionPipeline.Corpus;
 using IngestionPipeline.ModelApi;
@@ -15,7 +16,7 @@ public sealed record ChunkRow(
     string Source, int PdfIndex, int? PdfIndexEnd, string ChunkHash, int TokenCount, float[]? Embedding,
     string[] ReqPrerequisites, string[] MentionedFields, string? Polarity, string? GradeStrength,
     string? GradeCertainty, bool IsBestPractice, string? BodyLabel, string? ListLabel, string[] AliasLabels,
-    bool? TextDivergence, string? SplitConnector);
+    bool? TextDivergence, string? SplitConnector, string ReqValuesJson = "{}");
 
 public sealed record QueryRow(string Key, string Text, string Filter, string TemplateId, string SlotValuesJson, float[] Embedding);
 
@@ -32,8 +33,10 @@ public sealed record VerifiedTableRow(
 
 public static class LoadRows
 {
+    // values gives a recommendation's confirmed value rules from its Req(d) (Annotator.Values, decision 88).
     public static List<ChunkRow> Chunks(BuiltCorpus corpus, IReadOnlyDictionary<string, ChunkAnnotation> notes,
-        string variant, IReadOnlyDictionary<string, StoredEmbedding> vectors)
+        string variant, IReadOnlyDictionary<string, StoredEmbedding> vectors,
+        Func<string, IReadOnlyCollection<string>, Dictionary<string, string[]>>? values = null)
     {
         float[] Vector(string chunkId, string hash) => vectors.TryGetValue(hash, out var e) ? e.Vector
             : throw new InvalidDataException($"{chunkId}: no embedding for its current text; run `embed`");
@@ -42,13 +45,16 @@ public static class LoadRows
         foreach (var c in corpus.Recommendations)
         {
             var n = notes.TryGetValue(c.ChunkId, out var a) ? a : throw new InvalidDataException($"{c.ChunkId}: not annotated");
+            string[] required = [.. Annotator.Required(n, variant)];
+            var rules = values?.Invoke(c.ChunkId, required) ?? [];
+            var rulesJson = JsonSerializer.Serialize(new SortedDictionary<string, string[]>(rules, StringComparer.Ordinal));
             // Decision 1: the body wording is canonical; the list wording is kept beside it.
             rows.Add(new ChunkRow(c.ChunkId, "RECOMMENDATION", c.SubGuideline, c.Section, c.RecommendationId,
                 null, c.RationaleChunkId, c.ContextHeader, c.Text, c.VariantText, "body", c.PdfIndex, c.PdfIndexEnd,
                 c.ChunkHash, c.TokenCount, Vector(c.ChunkId, c.ChunkHash),
-                [.. Annotator.Required(n, variant)], [.. Annotator.Mentioned(n, variant)], n.Polarity,
+                required, [.. Annotator.Mentioned(n, variant)], n.Polarity,
                 c.GradeStrength, c.GradeCertainty, c.IsBestPractice, c.BodyLabel, c.ListLabel, [.. c.AliasLabels],
-                c.TextDivergence, c.SplitConnector));
+                c.TextDivergence, c.SplitConnector, rulesJson));
         }
         foreach (var c in corpus.Rationales)
             rows.Add(Plain(c.ChunkId, "RATIONALE", c.SubGuideline, c.Section, null, c.ContextHeader, c.Text, "body",

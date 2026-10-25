@@ -45,7 +45,7 @@ public sealed class ChatUseCase(IChatRepository chats, ICorpusRepository corpus,
         if (frozen is null || session.CorpusVersion != settings.CorpusVersion) return CorpusUnavailable();
 
         var input = new ChatTurnInput(request.Question, request.Language, session.Findings, session.Withheld, session.History());
-        var turn = await engine.RunAsync(input, session.Pack(), new SessionGuidelineSearch(chats, frozen.Info, session.Observed), ct);
+        var turn = await engine.RunAsync(input, session.Pack(), new SessionGuidelineSearch(chats, frozen.Info, session.Observed, session.Values), ct);
 
         var number = session.Turns.Count + 1;
         if (!await chats.SaveTurnAsync(session, number, turn, clock.GetUtcNow(), ct)) return new(409, ErrorBody.TurnConflict());

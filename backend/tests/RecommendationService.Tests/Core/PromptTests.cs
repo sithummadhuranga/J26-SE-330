@@ -67,6 +67,20 @@ public class PromptTests
     }
 
     [Fact]
+    public void Every_ulcer_site_the_gate_knows_has_its_own_phrase()
+    {
+        var phrases = new HashSet<string>();
+        foreach (var site in ClinicalValues.KnownValues(GateFields.UlcerLocation))
+        {
+            var slots = Slots(QuerySlots.NotStalled);
+            slots[GateFields.UlcerLocation] = site;
+            var line = FindingsSummary.Build(slots, R2Rule);
+            Assert.True(phrases.Add(line.Split(';')[0]), $"{site} shares its phrase with another site");
+            Assert.DoesNotMatch("[0-9]", line);
+        }
+    }
+
+    [Fact]
     public void The_findings_line_reads_as_expected()
     {
         var slots = new Dictionary<string, string>

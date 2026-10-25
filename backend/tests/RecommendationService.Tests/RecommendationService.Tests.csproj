@@ -27,7 +27,7 @@
 
   <!-- The corpus schema and the frozen manifest the tests check against; the request contract comes with the service. -->
   <ItemGroup>
-    <None Include="..\..\..\db\migrations\rag\0003_guideline_chunks.sql" Link="migrations\0003_guideline_chunks.sql"
+    <None Include="..\..\..\db\migrations\rag\*.sql" Link="migrations\%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\research\IT23294202\guideline-corpus\manifests\iwgdf-2023.r2.json" Link="manifests\iwgdf-2023.r2.json"
           CopyToOutputDirectory="PreserveNewest" />

@@ -9,6 +9,7 @@ using Npgsql;
 using WoundRag.Core.Chat;
 using WoundRag.Core.Chat.Agent;
 using WoundRag.Core.Chat.Evidence;
+using WoundRag.Core.Gating;
 using WoundRag.Core.Generation;
 
 namespace WoundRag.Infrastructure.Chat;
@@ -79,35 +80,43 @@ public sealed class PostgresChatRepository(NpgsqlDataSource db) : IChatRepositor
             Items(t.EnglishJson), Items(t.ShownJson), t.ShownLanguage, t.Message, JsonSerializer.Deserialize<string[]>(t.NoticesJson)!,
             t.AnsweredBy, t.CreatedAt)).ToList();
         return new ChatSession(head.SessionId, head.RequestId, head.CaseId, head.Revision, head.CorpusVersion, head.Findings, head.Observed,
-            head.Withheld, evidence, turns);
+            head.Withheld, evidence, turns, JsonSerializer.Deserialize<Dictionary<string, string>>(head.ValuesJson));
     }
 
     public async Task<IReadOnlyList<FoundPassage>> SearchAsync(CorpusInfo corpus, IReadOnlyList<string> observed, string query, int limit,
-        CancellationToken ct)
+        CancellationToken ct, IReadOnlyDictionary<string, string>? values = null)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
-        return await SearchAsync(conn, null, corpus, observed, query, limit, ct);
+        return await SearchAsync(conn, null, corpus, observed, query, limit, ct, values);
     }
 
     public async Task<IReadOnlyList<FoundPassage>> SearchAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, CorpusInfo corpus,
-        IReadOnlyList<string> observed, string query, int limit, CancellationToken ct) =>
+        IReadOnlyList<string> observed, string query, int limit, CancellationToken ct, IReadOnlyDictionary<string, string>? values = null) =>
         [.. await conn.QueryAsync<FoundPassage>(new CommandDefinition(SearchSql,
-            new { version = corpus.Version, types = corpus.RetrievalPool, observed = observed.ToArray(), query, limit }, tx, cancellationToken: ct))];
+            new { version = corpus.Version, types = corpus.RetrievalPool, observed = observed.ToArray(), leaves = Leaves(values), query, limit },
+            tx, cancellationToken: ct))];
 
     public async Task<IReadOnlyList<WithheldMatch>> WithheldAsync(CorpusInfo corpus, IReadOnlyList<string> observed, string query, int limit,
-        CancellationToken ct)
+        CancellationToken ct, IReadOnlyDictionary<string, string>? values = null)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
-        return await WithheldAsync(conn, null, corpus, observed, query, limit, ct);
+        return await WithheldAsync(conn, null, corpus, observed, query, limit, ct, values);
     }
 
     public async Task<IReadOnlyList<WithheldMatch>> WithheldAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, CorpusInfo corpus,
-        IReadOnlyList<string> observed, string query, int limit, CancellationToken ct)
+        IReadOnlyList<string> observed, string query, int limit, CancellationToken ct, IReadOnlyDictionary<string, string>? values = null)
     {
         var rows = await conn.QueryAsync<WithheldRow>(new CommandDefinition(WithheldSql,
-            new { version = corpus.Version, types = corpus.RetrievalPool, observed = observed.ToArray(), query, limit }, tx, cancellationToken: ct));
+            new { version = corpus.Version, types = corpus.RetrievalPool, observed = observed.ToArray(), leaves = Leaves(values), query, limit },
+            tx, cancellationToken: ct));
         return [.. rows.Select(r => new WithheldMatch(r.ChunkId, r.MissingFields))];
     }
+
+    // The precise values of each recorded field, as the value rules hold them: {"field": ["value", ...]}.
+    internal static string Leaves(IReadOnlyDictionary<string, string>? values) =>
+        JsonSerializer.Serialize((values ?? new Dictionary<string, string>())
+            .Where(v => v.Value != GateFields.NotRecorded)
+            .ToDictionary(v => v.Key, v => ClinicalValues.Leaves(v.Key, v.Value).Order(StringComparer.Ordinal).ToArray()));
 
     public async Task<bool> SaveTurnAsync(ChatSession session, int number, ChatTurnResult turn, DateTimeOffset now, CancellationToken ct)
     {
@@ -176,6 +185,7 @@ public sealed class PostgresChatRepository(NpgsqlDataSource db) : IChatRepositor
         public string Findings { get; init; } = "";
         public string[] Observed { get; init; } = [];
         public string[] Withheld { get; init; } = [];
+        public string ValuesJson { get; init; } = "{}";
     }
 
     private sealed class EvidenceRow

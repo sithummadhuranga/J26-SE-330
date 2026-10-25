@@ -2,6 +2,7 @@
 // The constraints settle a race: a second copy waits on the first's insert, then finds the key or the body taken.
 // The overloads on a caller's transaction let tests roll back: these tables are append-only and cannot be cleaned.
 
+using System.Text.Json;
 using Dapper;
 using Npgsql;
 
@@ -64,6 +65,7 @@ public sealed class PostgresRequestRepository(NpgsqlDataSource db) : IRequestRep
         await conn.ExecuteAsync(new CommandDefinition(RetrievalSql, a.Retrievals.Select(r => new
         {
             ids.requestId, ids.version, r.QueryKey, r.ChunkId, r.ChunkHash, r.RrfRank, r.RerankScore, r.Admissible, r.MissingFields,
+            NotApplicableFields = r.NotApplicableFields ?? [],
         }), tx, cancellationToken: ct));
         await conn.ExecuteAsync(new CommandDefinition(ProtocolSql,
             new { ids.requestId, ids.version, mode = a.Mode, retrievalMode = a.RetrievalMode, body = a.ResponseBody, ids.at }, tx, cancellationToken: ct));
@@ -77,6 +79,7 @@ public sealed class PostgresRequestRepository(NpgsqlDataSource db) : IRequestRep
         await conn.ExecuteAsync(new CommandDefinition(ChatContextSql, new
         {
             ids.requestId, findings = a.Chat.Findings, observed = a.Chat.Observed.ToArray(), withheld = a.Chat.Withheld.ToArray(),
+            values = JsonSerializer.Serialize(a.Chat.Values ?? new Dictionary<string, string>()),
         }, tx, cancellationToken: ct));
         return new SaveOutcome(SaveStatus.Saved, null);
     }
