@@ -1,4 +1,4 @@
-// Retrieval and the gate end to end on the frozen iwgdf-2023.r2 with the real repositories. Online retrieval must give
+// Retrieval and the gate end to end on the frozen corpus (iwgdf-2023.r3) with the real repositories. Online retrieval must give
 // exactly the candidates that were scored offline, so every admissible passage has its stored score. IDs and counts only.
 
 using Npgsql;
@@ -34,14 +34,24 @@ public sealed class FrozenCorpusRetrievalTests : IDisposable
     [DatabaseFact]
     public async Task Online_candidates_are_the_ones_scored_offline()
     {
-        var outcome = await RunAsync(Case(ClinicalAssessmentTests.AllRecorded(), weeks: 2, area: 400));
+        var outcome = await RunAsync(Case(EverythingAtAPreciseSite(), weeks: 2, area: 400));
         Assert.Equal(5, outcome.Queries.Count);
         Assert.All(outcome.Queries, q => Assert.Equal(20, q.Search.Hits.Count));
-        // Everything is observed, so every candidate is admissible and every one must have its stored score.
+        // Everything is recorded at a precise site, so nothing is refused: each candidate is admissible or, by its
+        // value rules, not applicable; every admissible one must have its stored score.
         Assert.Empty(outcome.Gate.Refusals);
-        Assert.All(outcome.Queries, q => Assert.Equal((RerankOrder.Stored, 20, 20), (q.Rerank.Mode, q.Rerank.ChunkIds.Count, q.Scores.Count)));
+        var notApplicable = outcome.Gate.NotApplicable.ToHashSet();
+        Assert.All(outcome.Queries, q =>
+        {
+            var admissible = q.Search.Hits.Count(h => !notApplicable.Contains(h.ChunkId));
+            Assert.Equal((RerankOrder.Stored, admissible, admissible), (q.Rerank.Mode, q.Rerank.ChunkIds.Count, q.Scores.Count));
+        });
         Assert.Equal((RetrievalModes.Hybrid, RerankOrder.Stored), (outcome.RetrievalMode, outcome.RerankMode));
     }
+
+    // Contract 1.1 fully recorded: a precise site and both optional fields.
+    private static ClinicalAssessment EverythingAtAPreciseSite() =>
+        new("plantar_first_metatarsal_head", "absent", "present", "absent", "mild", ["granulation"], toeDeformity: "none", previousPlantarUlcer: "no");
 
     [DatabaseFact]
     public async Task Stored_scores_order_each_query_highest_first()

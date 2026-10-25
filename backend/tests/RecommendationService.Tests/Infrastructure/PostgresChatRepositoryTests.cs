@@ -154,9 +154,7 @@ public sealed class PostgresChatRepositoryTests : IDisposable
         const string Query = "offloading recommendations";
 
         var withheld = await repo.WithheldAsync(t.Conn, t.Tx, corpus, observed, Query, GuidelineSearchTool.MaxResults, Ct);
-        var best = await repo.SearchAsync(t.Conn, t.Tx, corpus, [.. GateFields.Gateable], Query, GuidelineSearchTool.MaxResults, Ct);
-
-        var bestIds = best.Select(p => p.ChunkId).ToArray();
+        var bestIds = await BestMatchesAsync(t, corpus, Query);
         var gated = new List<string>();
         foreach (var id in bestIds)
             if (await CountAsync(t, "SELECT count(*) FROM rag.guideline_chunks WHERE corpus_version = $1 AND chunk_id = $2 AND NOT req_prerequisites <@ $3",
@@ -164,6 +162,59 @@ public sealed class PostgresChatRepositoryTests : IDisposable
                 gated.Add(id);
         Assert.True(gated.Count > 1, "most of the best matches for this query need fields this case did not record");
         Assert.Equal(gated.Order(StringComparer.Ordinal), withheld.Select(w => w.ChunkId).Order(StringComparer.Ordinal));
+    }
+
+    // The query's best matches in the whole retrieval pool, ungated, ranked as chat_search.sql and chat_withheld.sql rank.
+    private static async Task<string[]> BestMatchesAsync(Session t, WoundRag.Infrastructure.CorpusInfo corpus, string query)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            SELECT g.chunk_id FROM rag.guideline_chunks g,
+                   (SELECT replace(plainto_tsquery('pg_catalog.english', $3)::text, ' & ', ' | ')::tsquery AS q) t
+            WHERE g.corpus_version = $1 AND g.chunk_type = ANY ($2) AND g.tsv @@ t.q
+            ORDER BY ts_rank_cd(g.tsv, t.q) DESC, g.chunk_id COLLATE "C" LIMIT $4
+            """, t.Conn, t.Tx);
+        cmd.Parameters.AddWithValue(corpus.Version);
+        cmd.Parameters.AddWithValue(corpus.RetrievalPool.ToArray());
+        cmd.Parameters.AddWithValue(query);
+        cmd.Parameters.AddWithValue(GuidelineSearchTool.MaxResults);
+        var ids = new List<string>();
+        await using var reader = await cmd.ExecuteReaderAsync();
+        while (await reader.ReadAsync()) ids.Add(reader.GetString(0));
+        return [.. ids];
+    }
+
+    [DatabaseFact]
+    public async Task A_heel_ulcers_search_and_notice_never_offer_advice_written_for_another_site()
+    {
+        var repo = new PostgresChatRepository(_db);
+        await using var t = await BeginAsync();
+        var corpus = (await new PostgresCorpusRepository(_db).LoadFrozenAsync(t.Conn, t.Tx, TestDatabase.CorpusVersion, Ct))!.Info;
+        var values = new Dictionary<string, string>
+        {
+            [GateFields.UlcerLocation] = "plantar_hindfoot", [GateFields.ProtectiveSensation] = "absent", [GateFields.PedalPulses] = "present",
+            [GateFields.InfectionGrade] = "mild", [GateFields.ToeDeformity] = "none", [GateFields.PreviousPlantarUlcer] = "no",
+        };
+        string[] observed = [.. values.Keys];
+
+        var found = await repo.SearchAsync(t.Conn, t.Tx, corpus, observed, "offloading device plantar ulcer", 50, Ct, values);
+        var offloading = found.Select(p => p.ChunkId).Where(id => id.StartsWith("OFF-R", StringComparison.Ordinal)).ToList();
+        Assert.Contains("OFF-R08", offloading);
+        Assert.DoesNotContain("OFF-R01a", offloading);
+        Assert.DoesNotContain("OFF-R09", offloading);
+
+        // Not applicable is never counted as withheld: recording more would not unlock forefoot advice for a heel.
+        var withheld = await repo.WithheldAsync(t.Conn, t.Tx, corpus, observed, "offloading device plantar ulcer", 50, Ct, values);
+        Assert.DoesNotContain(withheld, w => w.ChunkId.StartsWith("OFF-R0", StringComparison.Ordinal));
+    }
+
+    [DatabaseFact]
+    public async Task A_rule_on_a_field_with_no_recorded_value_never_passes_the_search()
+    {
+        var repo = new PostgresChatRepository(_db);
+        await using var t = await BeginAsync();
+        var corpus = (await new PostgresCorpusRepository(_db).LoadFrozenAsync(t.Conn, t.Tx, TestDatabase.CorpusVersion, Ct))!.Info;
+        var found = await repo.SearchAsync(t.Conn, t.Tx, corpus, [.. GateFields.Gateable], "offloading device plantar ulcer", 50, Ct);
+        Assert.DoesNotContain(found, p => p.ChunkId.StartsWith("OFF-R0", StringComparison.Ordinal));
     }
 
     [DatabaseFact]

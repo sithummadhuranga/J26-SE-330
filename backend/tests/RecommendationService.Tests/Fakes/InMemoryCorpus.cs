@@ -16,7 +16,7 @@ public sealed class InMemoryCorpus : ICorpusRepository, IGuidelineRetrieval, IRe
     public static readonly CorpusInfo Info = new(Version, 20, false, false, "emb", 256, "rr", new string('b', 64));
 
     public static FrozenCorpus Frozen(params string[] templates) => new(Info, new string('c', 64), DateTimeOffset.UnixEpoch,
-        TrajectoryTests.PadBps15, new SlotVocabulary(SlotVocabularyTests.R2Words.ToDictionary(kv => kv.Key, kv => (IReadOnlyCollection<string>)kv.Value)),
+        TrajectoryTests.PadBps15, new SlotVocabulary(SlotVocabularyTests.CorpusWords.ToDictionary(kv => kv.Key, kv => (IReadOnlyCollection<string>)kv.Value)),
         templates);
 
     // Stored queries, their search results by query text, and stored scores by query key.

@@ -18,7 +18,7 @@ public class ServiceRegistrationTests
 {
     private static readonly GenerationSettings NoKeys = new(["deepseek-modelstudio", "qwen"], TimeSpan.FromSeconds(20), null, null);
 
-    private static readonly RecommendationSettings Settings = new("Host=db;Database=cdss;Username=rag_svc", "iwgdf-2023.r2", NoKeys);
+    private static readonly RecommendationSettings Settings = new("Host=db;Database=cdss;Username=rag_svc", "iwgdf-2023.r3", NoKeys);
 
     [Fact]
     public void One_data_source_serves_the_configured_database()
@@ -88,7 +88,7 @@ public class ServiceRegistrationTests
     public void A_placement_for_another_corpus_version_stops_start_up()
     {
         var e = Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddRecommendationService(Settings with { CorpusVersion = "iwgdf-2023.r9" }));
-        Assert.Contains("iwgdf-2023.r2", e.Message);
+        Assert.Contains("iwgdf-2023.r3", e.Message);
     }
 
     [Fact]

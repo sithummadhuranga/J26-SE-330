@@ -54,7 +54,7 @@ public class PromptTests
     [Fact]
     public void Every_word_the_corpus_holds_has_a_phrase_and_no_measured_number_appears()
     {
-        foreach (var (slot, words) in SlotVocabularyTests.R2Words)
+        foreach (var (slot, words) in SlotVocabularyTests.CorpusWords)
             foreach (var word in words)
             {
                 var slots = Slots(QuerySlots.NotStalled);
