@@ -70,15 +70,17 @@ class PatientAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-    child: Container(
-      width: 32,
-      height: 32,
-      decoration: BoxDecoration(color: colorFor(patientId), borderRadius: BorderRadius.circular(10)),
-      alignment: Alignment.center,
-      child: MediaQuery.withNoTextScaling(
-        child: Text(
-          shortFor(patientId),
-          style: WoundText.chip.copyWith(color: Colors.white),
+    child: SizedBox.square(
+      dimension: 32,
+      child: DecoratedBox(
+        decoration: BoxDecoration(color: colorFor(patientId), borderRadius: BorderRadius.circular(10)),
+        child: Center(
+          child: MediaQuery.withNoTextScaling(
+            child: Text(
+              shortFor(patientId),
+              style: WoundText.chip.copyWith(color: Colors.white),
+            ),
+          ),
         ),
       ),
     ),
