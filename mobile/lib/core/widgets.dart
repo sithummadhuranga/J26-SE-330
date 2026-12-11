@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'theme.dart';
+import 'ui/glass.dart' show OuterShadow;
 
 /// The title row at the top of a tab page, with an optional action on the right. Tabs don't have a back button.
 class TabHeader extends StatelessWidget {
@@ -33,20 +34,23 @@ class WoundCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.transparent,
+  Widget build(BuildContext context) => OuterShadow(
+    shadows: context.tokens.cardShadow,
     borderRadius: BorderRadius.circular(WoundRadii.m),
-    child: InkWell(
+    child: Material(
+      color: Colors.transparent,
       borderRadius: BorderRadius.circular(WoundRadii.m),
-      onTap: onTap,
-      child: Ink(
-        decoration: BoxDecoration(
-          color: context.tokens.card,
-          borderRadius: BorderRadius.circular(WoundRadii.m),
-          border: Border.all(color: context.tokens.cardRim),
-          boxShadow: context.tokens.cardShadow,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(WoundRadii.m),
+        onTap: onTap,
+        child: Ink(
+          decoration: BoxDecoration(
+            color: context.tokens.card,
+            borderRadius: BorderRadius.circular(WoundRadii.m),
+            border: Border.all(color: context.tokens.cardRim),
+          ),
+          child: Padding(padding: padding, child: child),
         ),
-        child: Padding(padding: padding, child: child),
       ),
     ),
   );

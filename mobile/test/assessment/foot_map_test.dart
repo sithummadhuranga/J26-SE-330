@@ -26,11 +26,42 @@ void main() {
     });
 
     test('the sole regions stop at the edge of the foot', () {
-      // Inside the heel's oval and the midfoot's box as drawn, but past the outline.
-      expect(FootMap.outline.contains(const Offset(221, 396)), isFalse);
-      expect(FootMap.hitTest(FootView.sole, const Offset(221, 396)), isNull);
-      expect(FootMap.outline.contains(const Offset(88, 300)), isFalse);
-      expect(FootMap.hitTest(FootView.sole, const Offset(88, 300)), isNull);
+      // Inside the heel's and the midfoot's boxes as drawn, but past the outline (the arch curves in here).
+      expect(FootMap.outline.contains(const Offset(225, 414)), isFalse);
+      expect(FootMap.hitTest(FootView.sole, const Offset(225, 414)), isNull);
+      expect(FootMap.outline.contains(const Offset(100, 314)), isFalse);
+      expect(FootMap.hitTest(FootView.sole, const Offset(100, 314)), isNull);
+    });
+
+    test('the top regions stop at the edge of the foot', () {
+      // Inside the inner and outer side boxes as drawn, but past the top outline.
+      expect(FootMap.topOutline.contains(const Offset(60, 314)), isFalse);
+      expect(FootMap.hitTest(FootView.top, const Offset(60, 314)), isNull);
+      expect(FootMap.topOutline.contains(const Offset(280, 314)), isFalse);
+      expect(FootMap.hitTest(FootView.top, const Offset(280, 314)), isNull);
+    });
+
+    test('every tap point is on the drawing of its view, and the drawing fits the canvas', () {
+      for (final code in ClinicalLabels.sites.keys) {
+        final view = FootMap.region(code).view;
+        final at = FootMap.tapPointOf(code);
+        expect(
+          FootMap.outlineOf(view).contains(at) || FootMap.toesOf(view).contains(at),
+          isTrue,
+          reason: '$code at $at',
+        );
+      }
+      for (final view in FootView.values) {
+        final bounds = FootMap.outlineOf(view).getBounds().expandToInclude(FootMap.toesOf(view).getBounds());
+        expect((Offset.zero & FootMap.size).contains(bounds.topLeft), isTrue, reason: '$view top-left');
+        expect(bounds.bottom, lessThanOrEqualTo(FootMap.size.height), reason: '$view bottom');
+      }
+    });
+
+    test('a toe on the top view is not a region itself; only its tip and the gaps are', () {
+      // The middle of the big toe, below its nail.
+      expect(FootMap.topToes.contains(const Offset(100, 100)), isTrue);
+      expect(FootMap.hitTest(FootView.top, const Offset(100, 100)), isNull);
     });
 
     test('the site words are the ones the event schema allows', () {
@@ -43,14 +74,16 @@ void main() {
   group('site screen', () {
     Future<String?> open(WidgetTester tester, {String? initial}) async {
       String? result = 'unset';
-      await tester.pumpWidget(MaterialApp(
-        home: Builder(
-          builder: (context) => TextButton(
-            onPressed: () async => result = await FootSiteScreen.pick(context, initial: initial),
-            child: const Text('open'),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => result = await FootSiteScreen.pick(context, initial: initial),
+              child: const Text('open'),
+            ),
           ),
         ),
-      ));
+      );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       return result;
@@ -69,14 +102,16 @@ void main() {
       tester.view.devicePixelRatio = 2.6;
       addTearDown(tester.view.reset);
       String? picked;
-      await tester.pumpWidget(MaterialApp(
-        home: Builder(
-          builder: (context) => TextButton(
-            onPressed: () async => picked = await FootSiteScreen.pick(context),
-            child: const Text('open'),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => picked = await FootSiteScreen.pick(context),
+              child: const Text('open'),
+            ),
           ),
         ),
-      ));
+      );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
 
@@ -101,7 +136,10 @@ void main() {
       await tester.tap(find.text('Top, sides, toe tips'));
       await tester.pumpAndSettle();
       await tapRegion(tester, 'apex_hallux');
-      expect(find.descendant(of: find.byKey(const Key('chosenSite')), matching: find.text('Tip of the big toe')), findsOneWidget);
+      expect(
+        find.descendant(of: find.byKey(const Key('chosenSite')), matching: find.text('Tip of the big toe')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('Not recorded returns not_recorded, never a site', (tester) async {
@@ -109,14 +147,16 @@ void main() {
       tester.view.devicePixelRatio = 2.6;
       addTearDown(tester.view.reset);
       String? picked;
-      await tester.pumpWidget(MaterialApp(
-        home: Builder(
-          builder: (context) => TextButton(
-            onPressed: () async => picked = await FootSiteScreen.pick(context, initial: 'plantar_hallux'),
-            child: const Text('open'),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => picked = await FootSiteScreen.pick(context, initial: 'plantar_hallux'),
+              child: const Text('open'),
+            ),
           ),
         ),
-      ));
+      );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.byKey(const Key('siteNotRecorded')), 200);
@@ -155,8 +195,16 @@ void main() {
         ..toeDeformity = 'none'
         ..previousPlantarUlcer = 'no';
       final clinical = event(d)['clinicalAssessment'] as Map;
-      expect([clinical['ulcerLocation'], clinical['probeToBone'], clinical['infectionGrade'], clinical['toeDeformity'], clinical['previousPlantarUlcer']],
-          ['plantar_hallux', 'absent', 'mild', 'none', 'no']);
+      expect(
+        [
+          clinical['ulcerLocation'],
+          clinical['probeToBone'],
+          clinical['infectionGrade'],
+          clinical['toeDeformity'],
+          clinical['previousPlantarUlcer'],
+        ],
+        ['plantar_hallux', 'absent', 'mild', 'none', 'no'],
+      );
       expect(WoundEventValidator.validate(event(d)), isEmpty);
     });
 

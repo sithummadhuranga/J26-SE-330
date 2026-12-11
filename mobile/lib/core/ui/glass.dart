@@ -109,3 +109,41 @@ class _BackdropPainter extends CustomPainter {
   @override
   bool shouldRepaint(_BackdropPainter old) => old.ground != ground || old.spots != spots;
 }
+
+/// Shadows drawn only outside a rounded box, the way CSS draws `box-shadow`. Flutter's own box shadow also paints
+/// under the box, which shows through a see-through glass card as a grey smudge.
+class OuterShadow extends StatelessWidget {
+  const OuterShadow({super.key, required this.shadows, required this.borderRadius, required this.child});
+
+  final List<BoxShadow> shadows;
+  final BorderRadius borderRadius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      shadows.isEmpty ? child : CustomPaint(painter: _OuterShadowPainter(shadows, borderRadius), child: child);
+}
+
+class _OuterShadowPainter extends CustomPainter {
+  _OuterShadowPainter(this.shadows, this.borderRadius);
+
+  final List<BoxShadow> shadows;
+  final BorderRadius borderRadius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = borderRadius.toRRect(Offset.zero & size);
+    canvas.save();
+    // Everything except the box itself.
+    canvas.clipPath(
+      Path.combine(PathOperation.difference, Path()..addRect((Offset.zero & size).inflate(400)), Path()..addRRect(box)),
+    );
+    for (final s in shadows) {
+      canvas.drawRRect(box.shift(s.offset).inflate(s.spreadRadius), s.toPaint());
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_OuterShadowPainter old) => old.shadows != shadows || old.borderRadius != borderRadius;
+}

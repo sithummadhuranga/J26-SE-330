@@ -39,10 +39,14 @@ class GlassAppBar extends StatelessWidget implements PreferredSizeWidget {
                 leading: canPop
                     ? Padding(
                         padding: const EdgeInsets.only(left: 12),
-                        child: RoundIconButton(
-                          icon: WoundIcons.chevronLeft,
-                          semanticLabel: 'Back',
-                          onPressed: onBack ?? () => Navigator.of(context).maybePop(),
+                        // Centred, so the toolbar's height does not stretch the round button.
+                        child: Center(
+                          widthFactor: 1,
+                          child: RoundIconButton(
+                            icon: WoundIcons.chevronLeft,
+                            semanticLabel: 'Back',
+                            onPressed: onBack ?? () => Navigator.of(context).maybePop(),
+                          ),
                         ),
                       )
                     : null,
@@ -82,9 +86,8 @@ class BelowGlassAppBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(
-      top: MediaQuery.paddingOf(context).top + const GlassAppBar(title: '').preferredSize.height,
-    ),
+    // With `extendBodyBehindAppBar` the Scaffold already counts the app bar in the top padding.
+    padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
     child: MediaQuery.removePadding(context: context, removeTop: true, child: child),
   );
 }

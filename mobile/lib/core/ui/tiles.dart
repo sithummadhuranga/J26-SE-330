@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import 'glass.dart';
 import 'pressable.dart';
 
 /// The category colours the prototype uses for icon tiles.
@@ -110,23 +111,26 @@ class TileCard extends StatelessWidget {
       onPressed: onPressed,
       semanticLabel: '$label: $value',
       excludeChildSemantics: true,
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: t.card,
-          borderRadius: BorderRadius.circular(WoundRadii.m),
-          boxShadow: t.cardShadow,
-          border: Border.all(color: t.cardRim),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            CategoryTile(icon: icon, category: category),
-            const SizedBox(height: 8),
-            Text(value, style: WoundText.tileNumber.copyWith(color: t.label)),
-            const SizedBox(height: 8),
-            Text(label, style: WoundText.footnote.copyWith(color: t.secondaryLabel)),
-          ],
+      child: OuterShadow(
+        shadows: t.cardShadow,
+        borderRadius: BorderRadius.circular(WoundRadii.m),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: t.card,
+            borderRadius: BorderRadius.circular(WoundRadii.m),
+            border: Border.all(color: t.cardRim),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CategoryTile(icon: icon, category: category),
+              const SizedBox(height: 8),
+              Text(value, style: WoundText.tileNumber.copyWith(color: t.label)),
+              const SizedBox(height: 8),
+              Text(label, style: WoundText.footnote.copyWith(color: t.secondaryLabel)),
+            ],
+          ),
         ),
       ),
     );

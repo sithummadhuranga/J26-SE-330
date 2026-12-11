@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import 'glass.dart';
 import 'icons.dart';
 import 'pressable.dart';
 
-BoxDecoration _cellDecoration(WoundTokens t, {List<BoxShadow>? shadow, Color? color}) => BoxDecoration(
+BoxDecoration _cellDecoration(WoundTokens t, {Color? color}) => BoxDecoration(
   color: color ?? t.card,
   borderRadius: BorderRadius.circular(WoundRadii.m),
-  boxShadow: shadow ?? t.cardShadow,
   border: Border.all(color: color == null ? t.cardRim : t.cellBorder),
 );
+
+/// A card's shadow, outside it only ([OuterShadow]); none on a solid-colour card.
+Widget _cellShadow(WoundTokens t, {List<BoxShadow>? shadow, required Widget child}) =>
+    OuterShadow(shadows: shadow ?? t.cardShadow, borderRadius: BorderRadius.circular(WoundRadii.m), child: child);
 
 /// A glass content card (`.card`): white 66 % with a white rim, radius 24, 18 px padding, a soft blue drop shadow.
 /// It sits on the still page background, so it is translucent without a live blur (see [GlassSurface]).
@@ -38,13 +42,13 @@ class SurfaceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final card = DecoratedBox(
-      decoration: _cellDecoration(
-        t,
-        shadow: color != null ? const [] : (raised ? t.raisedCardShadow : null),
-        color: color,
+    final card = _cellShadow(
+      t,
+      shadow: color != null ? const [] : (raised ? t.raisedCardShadow : null),
+      child: DecoratedBox(
+        decoration: _cellDecoration(t, color: color),
+        child: Padding(padding: padding, child: child),
       ),
-      child: Padding(padding: padding, child: child),
     );
     if (onPressed == null) return card;
     return Pressable(onPressed: onPressed, semanticLabel: semanticLabel, child: card);
@@ -85,11 +89,15 @@ class GroupedList extends StatelessWidget {
       }
       rows.add(children[i]);
     }
-    return DecoratedBox(
-      decoration: _cellDecoration(t, color: color, shadow: color != null ? const [] : null),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(WoundRadii.m),
-        child: Column(mainAxisSize: MainAxisSize.min, children: rows),
+    return _cellShadow(
+      t,
+      shadow: color != null ? const [] : null,
+      child: DecoratedBox(
+        decoration: _cellDecoration(t, color: color),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(WoundRadii.m),
+          child: Column(mainAxisSize: MainAxisSize.min, children: rows),
+        ),
       ),
     );
   }
@@ -290,18 +298,21 @@ class InlineNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: _cellDecoration(t),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: t.secondaryLabel),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(text, style: WoundText.subhead.copyWith(color: t.label)),
-          ),
-        ],
+    return _cellShadow(
+      t,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: _cellDecoration(t),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 18, color: t.secondaryLabel),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(text, style: WoundText.subhead.copyWith(color: t.label)),
+            ),
+          ],
+        ),
       ),
     );
   }
