@@ -44,25 +44,41 @@ class ChoiceGrid<T> extends StatelessWidget {
     container: true,
     label: semanticLabel,
     explicitChildNodes: true,
+    // Rows of [columns] equal answers; every answer in a row is as tall as the tallest, so large text keeps a tidy grid.
     child: LayoutBuilder(
       builder: (context, constraints) {
         final perRow = choices.length < columns ? choices.length : columns;
-        final width = (constraints.maxWidth - 8 * (perRow - 1)) / perRow;
-        return Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        // Measured here, outside the rows, so each button's text knows its width without measuring itself.
+        final cell = (constraints.maxWidth - 8 * (perRow - 1)) / perRow;
+        final rows = [for (var i = 0; i < choices.length; i += perRow) choices.skip(i).take(perRow).toList()];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final c in choices)
-              SizedBox(
-                width: width,
-                child: ChoiceButton(
-                  key: choiceKey?.call(c.value),
-                  en: c.en,
-                  second: c.second,
-                  selected: c.value == selected,
-                  onPressed: () => onChanged(c.value),
+            for (final (r, row) in rows.indexed) ...[
+              if (r > 0) const SizedBox(height: 8),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < perRow; i++) ...[
+                      if (i > 0) const SizedBox(width: 8),
+                      Expanded(
+                        child: i < row.length
+                            ? ChoiceButton(
+                                key: choiceKey?.call(row[i].value),
+                                width: cell,
+                                en: row[i].en,
+                                second: row[i].second,
+                                selected: row[i].value == selected,
+                                onPressed: () => onChanged(row[i].value),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ],
                 ),
               ),
+            ],
           ],
         );
       },
@@ -78,12 +94,19 @@ class ChoiceButton extends StatelessWidget {
     required this.second,
     required this.selected,
     required this.onPressed,
+    this.width,
   });
 
   final String en;
   final String second;
   final bool selected;
   final VoidCallback onPressed;
+
+  /// The button's width when the caller knows it (inside a grid row); otherwise the text measures its own.
+  final double? width;
+
+  // The width inside the 4 px padding and the 1 px border.
+  double? get _textWidth => width == null ? null : width! - 2 * 4 - 2;
 
   @override
   Widget build(BuildContext context) {
@@ -111,13 +134,15 @@ class ChoiceButton extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
+              // Whole words only: a long word shrinks to fit rather than breaking ("recorde / d").
+              WholeWordsText(
                 en,
-                textAlign: TextAlign.center,
+                maxWidth: _textWidth,
                 style: WoundText.fieldLabel.copyWith(fontWeight: FontWeight.w700, height: 1.25, color: fg),
               ),
               WholeWordsText(
                 second,
+                maxWidth: _textWidth,
                 style: WoundText.caption.copyWith(
                   fontSize: 11,
                   height: 1.3,
@@ -135,32 +160,42 @@ class ChoiceButton extends StatelessWidget {
 /// Centred text that wraps only between words: when one word is wider than the box (long Tamil words in a third of
 /// the row), the font shrinks until that word fits, instead of the word being split across lines.
 class WholeWordsText extends StatelessWidget {
-  const WholeWordsText(this.text, {super.key, required this.style});
+  const WholeWordsText(this.text, {super.key, required this.style, this.maxWidth});
 
   final String text;
   final TextStyle style;
 
+  /// The width to fit, when known; otherwise it is measured (which cannot be done inside an [IntrinsicHeight]).
+  final double? maxWidth;
+
+  Widget _fit(BuildContext context, double? width) {
+    final scaler = MediaQuery.textScalerOf(context);
+    var widest = 0.0;
+    for (final word in text.split(RegExp(r'\s+'))) {
+      final painter = TextPainter(
+        text: TextSpan(text: word, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+      )..layout();
+      if (painter.width > widest) widest = painter.width;
+      painter.dispose();
+    }
+    if (width == null || widest <= width) return Text(text, textAlign: TextAlign.center, style: style);
+    // Android scales large text non-linearly, so shrink the size as rendered and draw it unscaled; scaling a smaller
+    // base size would not shrink the word in proportion.
+    final shown = scaler.scale(style.fontSize!) * width / widest * 0.98;
+    return Text(
+      text,
+      textAlign: TextAlign.center,
+      textScaler: TextScaler.noScaling,
+      style: style.copyWith(fontSize: shown),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final scaler = MediaQuery.textScalerOf(context);
-      var widest = 0.0;
-      for (final word in text.split(RegExp(r'\s+'))) {
-        final painter = TextPainter(
-          text: TextSpan(text: word, style: style),
-          textDirection: TextDirection.ltr,
-          textScaler: scaler,
-        )..layout();
-        if (painter.width > widest) widest = painter.width;
-        painter.dispose();
-      }
-      final fits = !constraints.hasBoundedWidth || widest <= constraints.maxWidth;
-      final size = fits ? style.fontSize! : style.fontSize! * constraints.maxWidth / widest * 0.98;
-      return Text(
-        text,
-        textAlign: TextAlign.center,
-        style: style.copyWith(fontSize: size),
-      );
-    },
-  );
+  Widget build(BuildContext context) => maxWidth != null
+      ? _fit(context, maxWidth)
+      : LayoutBuilder(
+          builder: (context, constraints) => _fit(context, constraints.hasBoundedWidth ? constraints.maxWidth : null),
+        );
 }

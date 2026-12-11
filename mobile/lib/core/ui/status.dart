@@ -25,19 +25,15 @@ class StatusBadge extends StatelessWidget {
     };
     return Container(
       constraints: const BoxConstraints(minHeight: 28),
-      padding: const EdgeInsets.symmetric(horizontal: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 3),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(WoundRadii.chip)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 6)],
+          // The word always shows in full (rule 15): it wraps rather than being cut.
           Flexible(
-            child: Text(
-              text,
-              style: WoundText.chip.copyWith(color: fg),
-              softWrap: false,
-              overflow: TextOverflow.fade,
-            ),
+            child: Text(text, style: WoundText.chip.copyWith(color: fg)),
           ),
         ],
       ),

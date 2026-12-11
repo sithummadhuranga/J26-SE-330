@@ -221,24 +221,18 @@ class _AccountScreenState extends State<AccountScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            key: const Key('editName'),
-                            onPressed: _rename,
-                            child: const Text('Edit name'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton(
-                            key: const Key('changePassword'),
-                            onPressed: _changePassword,
-                            child: const Text('Change password'),
-                          ),
-                        ),
-                      ],
+                    ButtonPair(
+                      labels: const ['Edit name', 'Change password'],
+                      first: OutlinedButton(
+                        key: const Key('editName'),
+                        onPressed: _rename,
+                        child: const Text('Edit name', maxLines: 1, softWrap: false),
+                      ),
+                      second: OutlinedButton(
+                        key: const Key('changePassword'),
+                        onPressed: _changePassword,
+                        child: const Text('Change password', maxLines: 1, softWrap: false),
+                      ),
                     ),
                     const SizedBox(height: 22),
                     Padding(

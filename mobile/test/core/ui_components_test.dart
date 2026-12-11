@@ -207,6 +207,38 @@ void main() {
       expect(ended, isTrue);
     });
 
+    for (final (scale, stacked) in [(1.0, false), (2.0, true)]) {
+      testWidgets('a button pair sits side by side when the labels fit, and stacks at ${scale}x text', (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: woundTheme(),
+            home: MediaQuery(
+              data: MediaQueryData(size: const Size(390, 844), textScaler: TextScaler.linear(scale)),
+              child: Scaffold(
+                body: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: ButtonPair(
+                    labels: const ['Edit name', 'Change password'],
+                    first: OutlinedButton(key: const Key('a'), onPressed: () {}, child: const Text('Edit name')),
+                    second: OutlinedButton(key: const Key('b'), onPressed: () {}, child: const Text('Change password')),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final a = tester.getRect(find.byKey(const Key('a'))), b = tester.getRect(find.byKey(const Key('b')));
+        if (stacked) {
+          expect(b.top, greaterThan(a.bottom), reason: 'one above the other');
+          expect(a.width, b.width);
+        } else {
+          expect(a.top, b.top, reason: 'side by side');
+          expect(a.height, b.height, reason: 'equal height');
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets('progress steps say their status in words', (tester) async {
       await tester.pumpWidget(
         _host(

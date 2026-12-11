@@ -122,3 +122,57 @@ class RoundIconButton extends StatelessWidget {
     );
   }
 }
+
+/// Two buttons side by side at equal height when both labels fit on one line, otherwise stacked full width, one
+/// above the other. The text is never shrunk or wrapped inside a button, so large system text stays readable.
+class ButtonPair extends StatelessWidget {
+  const ButtonPair({super.key, required this.first, required this.second, required this.labels, this.gap = 10});
+
+  final Widget first;
+  final Widget second;
+
+  /// The two buttons' labels, measured to decide whether they fit side by side.
+  final List<String> labels;
+  final double gap;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final scaler = MediaQuery.textScalerOf(context);
+      var widest = 0.0;
+      for (final label in labels) {
+        final painter = TextPainter(
+          text: TextSpan(text: label, style: WoundText.headline),
+          textDirection: TextDirection.ltr,
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+        if (painter.width > widest) widest = painter.width;
+        painter.dispose();
+      }
+      // The label, the button's side padding (22 each side) and its 1 px border.
+      final needed = widest + 2 * 22 + 2;
+      final half = (constraints.maxWidth - gap) / 2;
+      if (needed > half) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            first,
+            SizedBox(height: gap),
+            second,
+          ],
+        );
+      }
+      return IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: first),
+            SizedBox(width: gap),
+            Expanded(child: second),
+          ],
+        ),
+      );
+    },
+  );
+}

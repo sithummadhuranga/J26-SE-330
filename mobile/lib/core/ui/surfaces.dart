@@ -392,6 +392,18 @@ class RecordCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    // With large text there is no room for the value on the right, so it goes under the status instead.
+    final large = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final valueBlock = value == null
+        ? null
+        : Column(
+            crossAxisAlignment: large ? CrossAxisAlignment.start : CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(value!, style: WoundText.areaChip.copyWith(color: t.label)),
+              if (valueCaption != null) Text(valueCaption!, style: WoundText.caption.copyWith(color: t.secondaryLabel)),
+            ],
+          );
     return SurfaceCard(
       onPressed: onPressed,
       semanticLabel: semanticLabel,
@@ -411,26 +423,16 @@ class RecordCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  maxLines: 1,
+                  maxLines: large ? 3 : 1,
                   overflow: TextOverflow.ellipsis,
                   style: WoundText.footnote.copyWith(color: t.secondaryLabel),
                 ),
                 if (status != null) ...[const SizedBox(height: 8), status!],
+                if (large && valueBlock != null) ...[const SizedBox(height: 8), valueBlock],
               ],
             ),
           ),
-          if (value != null) ...[
-            const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(value!, style: WoundText.areaChip.copyWith(color: t.label)),
-                if (valueCaption != null)
-                  Text(valueCaption!, style: WoundText.caption.copyWith(color: t.secondaryLabel)),
-              ],
-            ),
-          ],
+          if (!large && valueBlock != null) ...[const SizedBox(width: 12), valueBlock],
         ],
       ),
     );

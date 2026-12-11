@@ -70,15 +70,6 @@ abstract final class WoundMotion {
   static const ease = Cubic(0.2, 0.8, 0.2, 1);
 }
 
-/// Legacy shadows for screens not rebuilt yet. New code reads `tokens.cardShadow`.
-abstract final class WoundShadows {
-  static const card = [BoxShadow(color: Color(0x731E3F70), blurRadius: 34, offset: Offset(0, 14), spreadRadius: -22)];
-  static const raised = [BoxShadow(color: Color(0x8C2F5E9E), blurRadius: 34, offset: Offset(0, 18), spreadRadius: -20)];
-
-  /// No glows in this style. Kept so un-rebuilt screens still compile.
-  static const accent = card;
-}
-
 /// Inter character variants used everywhere: cv05 (lower-case l with tail), cv08 (upper-case I with serifs),
 /// cv11 (single-storey a). Numbers add tabular figures so IDs and measurements line up.
 abstract final class WoundFontFeatures {
@@ -938,19 +929,6 @@ ThemeData _build(Brightness brightness, WoundTokens t) {
       fillColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.tint : Colors.transparent),
     ),
     expansionTileTheme: const ExpansionTileThemeData(shape: Border(), collapsedShape: Border()),
-    navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: t.glassStrong,
-      surfaceTintColor: Colors.transparent,
-      indicatorColor: t.primary,
-      indicatorShape: pill,
-      height: 64,
-      labelTextStyle: WidgetStateProperty.resolveWith(
-        (s) => WoundText.tab.copyWith(color: s.contains(WidgetState.selected) ? t.label : t.secondaryLabel),
-      ),
-      iconTheme: WidgetStateProperty.resolveWith(
-        (s) => IconThemeData(size: 24, color: s.contains(WidgetState.selected) ? t.onPrimary : t.secondaryLabel),
-      ),
-    ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: t.glassStrong,
       surfaceTintColor: Colors.transparent,
