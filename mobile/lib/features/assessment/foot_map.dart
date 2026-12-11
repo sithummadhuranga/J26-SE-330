@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../core/theme.dart';
 import 'clinical_labels.dart';
 
 /// The two drawings of the foot: the sole, and the top with its sides and toe tips.
@@ -50,7 +49,12 @@ abstract final class FootMap {
   // A region cut to the outline, so neither its fill nor a tap reaches past the edge of the foot.
   static Path _inFoot(Path shape) => Path.combine(PathOperation.intersect, shape, outline);
 
-  static const _lesserToes = [(150.0, 50.0, 19.0, 22.0), (188.0, 60.0, 16.0, 19.0), (219.0, 76.0, 14.0, 16.0), (245.0, 98.0, 12.0, 14.0)];
+  static const _lesserToes = [
+    (150.0, 50.0, 19.0, 22.0),
+    (188.0, 60.0, 16.0, 19.0),
+    (219.0, 76.0, 14.0, 16.0),
+    (245.0, 98.0, 12.0, 14.0),
+  ];
 
   /// The toes in skin colour under both views; on the top view they are not selectable themselves, only their tips.
   static final Path topToes = _ovals([(96, 62, 33, 40), ..._lesserToes]);
@@ -60,14 +64,29 @@ abstract final class FootMap {
     // The sole.
     FootRegion('plantar_hallux', FootView.sole, _oval(96, 62, 33, 40), const Offset(96, 62)),
     FootRegion('plantar_lesser_toes', FootView.sole, _ovals(_lesserToes), const Offset(196, 22)),
-    FootRegion('plantar_first_metatarsal_head', FootView.sole, _inFoot(_oval(106, 152, 40, 30)), const Offset(106, 152)),
-    FootRegion('plantar_lesser_metatarsal_heads', FootView.sole, _inFoot(_oval(196, 162, 52, 30)), const Offset(196, 162)),
+    FootRegion(
+      'plantar_first_metatarsal_head',
+      FootView.sole,
+      _inFoot(_oval(106, 152, 40, 30)),
+      const Offset(106, 152),
+    ),
+    FootRegion(
+      'plantar_lesser_metatarsal_heads',
+      FootView.sole,
+      _inFoot(_oval(196, 162, 52, 30)),
+      const Offset(196, 162),
+    ),
     FootRegion('plantar_forefoot_other', FootView.sole, _inFoot(_rrect(64, 112, 262, 218, 30)), const Offset(158, 204)),
     FootRegion('plantar_midfoot', FootView.sole, _inFoot(_rrect(86, 218, 236, 338, 34)), const Offset(162, 278)),
     FootRegion('plantar_hindfoot', FootView.sole, _inFoot(_oval(160, 396, 62, 56)), const Offset(160, 396)),
     // The top and sides.
     FootRegion('apex_hallux', FootView.top, _oval(96, 30, 18, 12), const Offset(96, 10)),
-    FootRegion('apex_lesser_toes', FootView.top, _ovals([(150, 25, 12, 8), (188, 38, 10, 7), (219, 57, 9, 6), (245, 81, 8, 6)]), const Offset(214, 16)),
+    FootRegion(
+      'apex_lesser_toes',
+      FootView.top,
+      _ovals([(150, 25, 12, 8), (188, 38, 10, 7), (219, 57, 9, 6), (245, 81, 8, 6)]),
+      const Offset(214, 16),
+    ),
     FootRegion(
       'interdigital',
       FootView.top,
@@ -91,25 +110,30 @@ abstract final class FootMap {
 
   /// A point inside each region where a tap means that region (tests tap here).
   static Offset tapPointOf(String code) => switch (code) {
-        'plantar_lesser_toes' => const Offset(150, 50),
-        'apex_hallux' => const Offset(96, 30),
-        'apex_lesser_toes' => const Offset(150, 25),
-        'interdigital' => const Offset(127, 74),
-        'plantar_forefoot_other' => const Offset(150, 124),
-        _ => region(code).labelAt,
-      };
+    'plantar_lesser_toes' => const Offset(150, 50),
+    'apex_hallux' => const Offset(96, 30),
+    'apex_lesser_toes' => const Offset(150, 25),
+    'interdigital' => const Offset(127, 74),
+    'plantar_forefoot_other' => const Offset(150, 124),
+    _ => region(code).labelAt,
+  };
 }
 
-/// Draws one view of the foot, the selected region filled and outlined, and each region's short name.
+/// Draws one view of the foot (blue glass §7): skin in a medium-deep tone with a soft blue shadow, every region
+/// almost clear with a dashed white edge, the chosen region clinical blue with a solid white edge, and each region's
+/// short name on a pill (white; ink for the chosen one).
 class FootMapPainter extends CustomPainter {
   FootMapPainter({required this.view, required this.selected});
 
   final FootView view;
   final String? selected;
 
-  static const _skinLight = Color(0xFFF8EBDF);
-  static const _skinDark = Color(0xFFEBD3BF);
-  static const _edge = Color(0xFFB08A6C);
+  // Skin: a diagonal gradient in a medium-deep tone, which fits the population the app is for.
+  static const _skin = [Color(0xFFC99470), Color(0xFFB07A55), Color(0xFF946140)];
+  static const _edge = Color(0x40502C16); // rgba(80,44,22,.25)
+  static const _shadow = Color(0x381E3F70); // deep blue, 22 %
+  static const _chosen = Color(0xD12F5E9E); // rgba(47,94,158,.82)
+  static const _ink = Color(0xFF111827);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -117,50 +141,50 @@ class FootMapPainter extends CustomPainter {
     canvas.save();
     canvas.scale(scale);
 
-    // The foot: a soft shadow under it, and a skin fill lit from the top.
+    // The foot: a soft blue shadow offset down and right, then the skin.
     final skin = Paint()
-      ..shader = const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [_skinLight, _skinDark])
-          .createShader(Offset.zero & FootMap.size);
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: _skin,
+      ).createShader(Offset.zero & FootMap.size);
     final body = Path.from(FootMap.outline)..addPath(FootMap.topToes, Offset.zero);
-    canvas.drawShadow(body, const Color(0x55000000), 6, false);
+    canvas.drawPath(
+      body.shift(const Offset(6, 10)),
+      Paint()
+        ..color = _shadow
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+    );
     canvas.drawPath(FootMap.outline, skin);
     canvas.drawPath(FootMap.topToes, skin);
-
-    // Big regions first, so the small ones stay visible on top. White seams keep neighbouring regions apart.
-    final regions = FootMap.regions.reversed.where((r) => r.view == view).toList();
-    for (final r in regions) {
-      canvas.drawPath(r.shape, Paint()..color = const Color(0x1FA07A5E));
-      canvas.drawPath(
-        r.shape,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..color = const Color(0xCCFFFFFF),
-      );
-    }
     canvas.drawPath(
-      FootMap.outline,
+      body,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
+        ..strokeWidth = 1.5
         ..color = _edge,
     );
 
-    // The chosen region last, so its glow and edge are never covered.
+    // Big regions first, so the small ones stay visible on top: almost clear, with a dashed white edge.
+    final regions = FootMap.regions.reversed.where((r) => r.view == view).toList();
+    final dash = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..color = const Color(0x8CFFFFFF);
+    for (final r in regions) {
+      canvas.drawPath(r.shape, Paint()..color = const Color(0x14FFFFFF));
+      canvas.drawPath(_dashed(r.shape, 4, 4), dash);
+    }
+
+    // The chosen region last, so its edge is never covered.
     for (final r in regions.where((r) => r.code == selected)) {
-      canvas.drawPath(
-        r.shape,
-        Paint()
-          ..color = WoundColors.accent.withValues(alpha: 0.45)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.outer, 7),
-      );
-      canvas.drawPath(r.shape, Paint()..color = WoundColors.accent.withValues(alpha: 0.88));
+      canvas.drawPath(r.shape, Paint()..color = _chosen);
       canvas.drawPath(
         r.shape,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5
-          ..color = WoundColors.accentDark,
+          ..strokeWidth = 3
+          ..color = Colors.white,
       );
     }
 
@@ -170,26 +194,41 @@ class FootMapPainter extends CustomPainter {
     canvas.restore();
   }
 
-  // The name on a pill, so it reads on any fill: white for the others, solid accent for the chosen one.
+  /// [path] as dashes [on] long with [off] gaps.
+  static Path _dashed(Path path, double on, double off) {
+    final out = Path();
+    for (final metric in path.computeMetrics()) {
+      for (var d = 0.0; d < metric.length; d += on + off) {
+        out.addPath(metric.extractPath(d, (d + on).clamp(0, metric.length)), Offset.zero);
+      }
+    }
+    return out;
+  }
+
+  // The name on a pill, so it reads on any fill: white for the others, ink for the chosen one.
   void _label(Canvas canvas, String text, Offset at, bool selected) {
     final painter = TextPainter(
       text: TextSpan(
         text: text,
         style: TextStyle(
-          fontSize: selected ? 13 : 11.5,
-          fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
-          color: selected ? Colors.white : WoundColors.text,
+          fontFamily: 'Inter',
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          color: selected ? Colors.white : _ink,
         ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
     final box = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: at, width: painter.width + (selected ? 14 : 10), height: painter.height + (selected ? 6 : 4)),
-      const Radius.circular(10),
+      Rect.fromCenter(center: at, width: painter.width + 14, height: painter.height + 6),
+      const Radius.circular(999),
     );
-    canvas.drawRRect(box.shift(const Offset(0, 1)), Paint()..color = const Color(0x22000000));
-    canvas.drawRRect(box, Paint()..color = selected ? WoundColors.accentDark : const Color(0xF2FFFFFF));
-    painter.paint(canvas, Offset(box.left + (box.width - painter.width) / 2, box.top + (box.height - painter.height) / 2));
+    canvas.drawRRect(box.shift(const Offset(0, 1)), Paint()..color = const Color(0x24000000));
+    canvas.drawRRect(box, Paint()..color = selected ? _ink : const Color(0xE0FFFFFF));
+    painter.paint(
+      canvas,
+      Offset(box.left + (box.width - painter.width) / 2, box.top + (box.height - painter.height) / 2),
+    );
     painter.dispose();
   }
 
@@ -207,24 +246,24 @@ class FootMapCanvas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, constraints) {
-          // At most 270 wide (423 tall), so the whole foot fits above the bottom bar on a phone without scrolling.
-          final width = constraints.maxWidth.clamp(0.0, 270.0);
-          final scale = width / FootMap.size.width;
-          return Center(
-            child: GestureDetector(
-              key: const Key('footCanvas'),
-              behavior: HitTestBehavior.opaque,
-              onTapUp: (d) {
-                final code = FootMap.hitTest(view, d.localPosition / scale);
-                if (code != null) onSelect(code);
-              },
-              child: CustomPaint(
-                size: Size(width, FootMap.size.height * scale),
-                painter: FootMapPainter(view: view, selected: selected),
-              ),
-            ),
-          );
-        },
+    builder: (context, constraints) {
+      // At most 270 wide (423 tall), so the whole foot fits above the bottom bar on a phone without scrolling.
+      final width = constraints.maxWidth.clamp(0.0, 270.0);
+      final scale = width / FootMap.size.width;
+      return Center(
+        child: GestureDetector(
+          key: const Key('footCanvas'),
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (d) {
+            final code = FootMap.hitTest(view, d.localPosition / scale);
+            if (code != null) onSelect(code);
+          },
+          child: CustomPaint(
+            size: Size(width, FootMap.size.height * scale),
+            painter: FootMapPainter(view: view, selected: selected),
+          ),
+        ),
       );
+    },
+  );
 }

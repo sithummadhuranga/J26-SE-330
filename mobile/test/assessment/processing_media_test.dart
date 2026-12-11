@@ -137,7 +137,7 @@ void main() {
       await tester.scrollUntilVisible(find.text('Color region A'), 300, scrollable: find.byType(Scrollable).first);
       final swatches = <Color>[
         for (final c in tester.widgetList<Container>(find.byType(Container)))
-          if (c.constraints?.maxWidth == 10 && c.decoration is BoxDecoration) (c.decoration! as BoxDecoration).color!,
+          if (c.constraints?.maxWidth == 12 && c.decoration is BoxDecoration) (c.decoration! as BoxDecoration).color!,
       ];
       expect(swatches, isNotEmpty);
       expect(swatches, isNot(contains(WoundColors.accent)), reason: 'green is not a wound colour');

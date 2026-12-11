@@ -7,8 +7,8 @@ import 'buttons.dart';
 import 'icons.dart';
 
 /// The sticky app bar (§4): page-coloured glass blurred by 16, a round glass back button, a centred title, and
-/// actions on the right (for example a ghost "Done"). Use with `Scaffold(extendBodyBehindAppBar: true)` so content
-/// scrolls under the glass, and pad the content by [preferredSize] plus the status bar.
+/// actions on the right (for example a ghost "Done"). Use with `Scaffold(extendBodyBehindAppBar: true)`, the page
+/// background in the body, and the content inside [BelowGlassAppBar].
 class GlassAppBar extends StatelessWidget implements PreferredSizeWidget {
   const GlassAppBar({super.key, required this.title, this.actions = const [], this.showBack = true, this.onBack});
 
@@ -72,6 +72,23 @@ class GlassAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
+/// The scrolling content of a screen with a [GlassAppBar]. The page background runs on behind the bar, but the
+/// content starts below it, so a field scrolled into view (by focus or a screen reader) is never left under the
+/// bar where a tap would reach the bar instead.
+class BelowGlassAppBar extends StatelessWidget {
+  const BelowGlassAppBar({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(
+      top: MediaQuery.paddingOf(context).top + const GlassAppBar(title: '').preferredSize.height,
+    ),
+    child: MediaQuery.removePadding(context: context, removeTop: true, child: child),
+  );
+}
+
 /// The sticky action bar (§6, Assessment summary): a fade from transparent to the page colour, the main button, and
 /// an optional status line under it. Put it in `Scaffold.bottomNavigationBar` so it never scrolls away.
 class StickyActionBar extends StatelessWidget {
@@ -125,7 +142,8 @@ class PinnedGlassBar extends StatelessWidget {
         child: Container(
           padding: EdgeInsets.fromLTRB(20, 14, 20, 12 + bottom),
           decoration: BoxDecoration(
-            color: t.glassStrong,
+            // rgba(246,248,252,.78); opaque under increased contrast.
+            color: t.glassStrong.a == 1 ? t.glassStrong : t.glassStrong.withValues(alpha: 0.78),
             border: Border(top: BorderSide(color: t.cardRim)),
           ),
           child: child,

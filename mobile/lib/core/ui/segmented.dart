@@ -20,11 +20,15 @@ class SegmentedControl<T> extends StatelessWidget {
     required this.selected,
     required this.onChanged,
     this.semanticLabel,
+    this.compact = false,
   });
 
   final List<Segment<T>> segments;
   final T selected;
   final ValueChanged<T> onChanged;
+
+  /// The small form for an app bar (the language switch): 38 px segments sized to their text, 3 px track padding.
+  final bool compact;
 
   /// Names the group for screen readers, e.g. "Pedal pulses present".
   final String? semanticLabel;
@@ -39,8 +43,8 @@ class SegmentedControl<T> extends StatelessWidget {
       label: semanticLabel,
       explicitChildNodes: true,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 52),
-        padding: const EdgeInsets.all(4),
+        constraints: BoxConstraints(minHeight: compact ? 44 : 52),
+        padding: EdgeInsets.all(compact ? 3 : 4),
         decoration: BoxDecoration(
           color: t.notice,
           borderRadius: BorderRadius.circular(26),
@@ -48,15 +52,18 @@ class SegmentedControl<T> extends StatelessWidget {
         ),
         child: IntrinsicHeight(
           child: Row(
+            mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (var i = 0; i < segments.length; i++) ...[
-                if (i > 0) const SizedBox(width: 4),
-                Expanded(
+                if (i > 0) SizedBox(width: compact ? 2 : 4),
+                Flexible(
+                  fit: compact ? FlexFit.loose : FlexFit.tight,
                   child: _SegmentButton(
                     label: segments[i].label,
                     on: segments[i].value == selected,
                     reduce: reduce,
+                    compact: compact,
                     onTap: () => onChanged(segments[i].value),
                   ),
                 ),
@@ -70,11 +77,18 @@ class SegmentedControl<T> extends StatelessWidget {
 }
 
 class _SegmentButton extends StatelessWidget {
-  const _SegmentButton({required this.label, required this.on, required this.reduce, required this.onTap});
+  const _SegmentButton({
+    required this.label,
+    required this.on,
+    required this.reduce,
+    required this.onTap,
+    this.compact = false,
+  });
 
   final String label;
   final bool on;
   final bool reduce;
+  final bool compact;
   final VoidCallback onTap;
 
   @override
@@ -90,12 +104,12 @@ class _SegmentButton extends StatelessWidget {
         child: AnimatedContainer(
           duration: reduce ? Duration.zero : WoundMotion.medium,
           curve: WoundMotion.spring,
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          constraints: BoxConstraints(minHeight: compact ? 38 : 44, minWidth: compact ? 44 : 0),
+          padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 6, vertical: 4),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: on ? t.primary : Colors.transparent,
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(compact ? 19 : 22),
           ),
           child: Text(
             label,

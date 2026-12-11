@@ -3,8 +3,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
-import '../../core/theme.dart';
-import '../../core/widgets.dart';
+import '../../core/ui/ui.dart';
+import '../../core/widgets.dart' show MediaFrame;
 import '../sync/data/queue_repository.dart';
 import 'analysis/wound_analyzer.dart';
 import 'assessment_detail_screen.dart';
@@ -44,10 +44,7 @@ class ProcessingScreen extends StatefulWidget {
 
 class _ProcessingScreenState extends State<ProcessingScreen> {
   // The first four steps are the analyzer's own stages, then saving.
-  final _steps = [
-    for (final stage in AnalysisStage.values) _Step(stage.label),
-    _Step('Saved on this phone'),
-  ];
+  final _steps = [for (final stage in AnalysisStage.values) _Step(stage.label), _Step('Saved on this phone')];
   bool _finished = false;
   bool _saved = false;
 
@@ -64,7 +61,11 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
     if (bytes == null) return;
     try {
       final source = widget.services.analyzer;
-      await widget.services.media.save(widget.draft.assessmentId, bytes, source is WoundOutlineSource ? (source as WoundOutlineSource).takeOutline() : null);
+      await widget.services.media.save(
+        widget.draft.assessmentId,
+        bytes,
+        source is WoundOutlineSource ? (source as WoundOutlineSource).takeOutline() : null,
+      );
     } catch (_) {}
   }
 
@@ -164,145 +165,124 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     final done = _steps.where((s) => s.state == StepState.done).length;
     final pct = (done / _steps.length * 100).round();
+    final reduce = MediaQuery.disableAnimationsOf(context);
     return PopScope(
       canPop: _finished,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Analyzing Assessment'), automaticallyImplyLeading: _finished),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-          children: [
-            MediaFrame(
-              aspectRatio: 16 / 9,
-              child: AssessmentPhoto(
-                store: widget.services.media,
-                assessmentId: widget.draft.assessmentId,
-                bytes: widget.draft.capture.imageBytes,
-                fit: BoxFit.contain,
-              ),
-            ),
-            const SizedBox(height: 16),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                value: done / _steps.length,
-                minHeight: 6,
-                backgroundColor: WoundColors.surfaceSunken,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _finished ? (_saved ? 'Analysis complete' : 'Not saved') : '$pct% complete',
-              key: const Key('progressLabel'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.w700, color: WoundColors.textSecondary),
-            ),
-            const SizedBox(height: 18),
-            for (var i = 0; i < _steps.length; i++) _TimelineItem(step: _steps[i], last: i == _steps.length - 1),
-            if (_finished) ...[
-              const SizedBox(height: 14),
-              if (_saved)
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(WoundRadii.m),
-                    boxShadow: WoundShadows.accent,
-                  ),
-                  // The summary opens by itself; this is for a nurse quicker than the pause.
-                  child: FilledButton(
-                    key: const Key('viewResults'),
-                    onPressed: _openSummary,
-                    child: const Text('View results'),
-                  ),
-                )
-              else
-                OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Back')),
-            ],
-            const SizedBox(height: 16),
-            NoticeStrip(
-              widget.services.analyzer is SampleWoundAnalyzer
-                  ? 'Prototype: calibration, segmentation, measurement and color analysis use demonstration values until '
-                      'the on-device pipeline is added. Saving is real, and the guidance is prepared in the background.'
-                  : 'The photo was analysed on this phone and was not uploaded. The guidance is prepared in the background.',
-              icon: Icons.info_outline_rounded,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TimelineItem extends StatelessWidget {
-  const _TimelineItem({required this.step, required this.last});
-
-  final _Step step;
-  final bool last;
-
-  @override
-  Widget build(BuildContext context) {
-    final (Widget dot, Color fg, String status) = switch (step.state) {
-      StepState.pending => (
-        const Icon(Icons.schedule_rounded, size: 16, color: WoundColors.textTertiary),
-        WoundColors.textTertiary,
-        'Pending',
-      ),
-      StepState.active => (
-        const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-        WoundColors.accentDark,
-        'Processing…',
-      ),
-      StepState.done => (
-        const Icon(Icons.check_rounded, size: 16, color: WoundColors.success),
-        WoundColors.success,
-        'Completed',
-      ),
-      StepState.attention => (
-        const Icon(Icons.priority_high_rounded, size: 16, color: WoundColors.warning),
-        WoundColors.warning,
-        'Needs attention — ${step.note}',
-      ),
-    };
-    final bg = switch (step.state) {
-      StepState.done => WoundColors.successSoft,
-      StepState.attention => WoundColors.warningSoft,
-      StepState.active => WoundColors.accentSoft,
-      StepState.pending => WoundColors.surfaceAlt,
-    };
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Column(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-                child: Center(child: dot),
-              ),
-              if (!last) Expanded(child: Container(width: 1.5, color: WoundColors.borderStrong)),
-            ],
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 5, bottom: 16),
+        extendBodyBehindAppBar: true,
+        // No way back while it runs: leaving half way would lose the analysis before it is saved.
+        appBar: GlassAppBar(title: 'Analyzing Assessment', showBack: _finished),
+        body: WoundBackdrop(
+          child: BelowGlassAppBar(
+            // Short page: every part is built at once, so screen readers reach all of it without scrolling first.
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(step.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                  const SizedBox(height: 2),
-                  Text(
-                    status,
-                    key: Key('step-${step.label}'),
-                    style: TextStyle(fontSize: 12.5, color: fg, fontWeight: FontWeight.w600),
+                  // The photo on the neutral grey, never on glass (rule 13).
+                  MediaFrame(
+                    aspectRatio: 16 / 9,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(22),
+                      child: ColoredBox(
+                        color: WoundTokens.imageSurface,
+                        child: AssessmentPhoto(
+                          store: widget.services.media,
+                          assessmentId: widget.draft.assessmentId,
+                          bytes: widget.draft.capture.imageBytes,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SurfaceCard(
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                    child: Column(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween(end: done / _steps.length),
+                            duration: reduce ? Duration.zero : const Duration(milliseconds: 400),
+                            builder: (context, v, _) => LinearProgressIndicator(
+                              value: v,
+                              minHeight: 8,
+                              color: t.tint,
+                              backgroundColor: const Color(0xFFE6EAF0),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          _finished ? (_saved ? 'Analysis complete' : 'Not saved') : '$pct% complete',
+                          key: const Key('progressLabel'),
+                          textAlign: TextAlign.center,
+                          style: WoundText.subhead.copyWith(fontWeight: FontWeight.w700, color: t.mutedLabel),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SurfaceCard(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 2),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < _steps.length; i++)
+                          ProgressStep(
+                            label: _steps[i].label,
+                            status: switch (_steps[i].state) {
+                              StepState.pending => StepStatus.pending,
+                              StepState.active => StepStatus.active,
+                              StepState.done => StepStatus.done,
+                              StepState.attention => StepStatus.attention,
+                            },
+                            statusText: switch (_steps[i].state) {
+                              StepState.pending => 'Pending',
+                              StepState.active => 'Processing…',
+                              StepState.done => 'Completed',
+                              StepState.attention => 'Needs attention — ${_steps[i].note}',
+                            },
+                            statusKey: Key('step-${_steps[i].label}'),
+                            last: i == _steps.length - 1,
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (_finished) ...[
+                    const SizedBox(height: 14),
+                    if (_saved) ...[
+                      // The summary opens by itself; this is for a nurse quicker than the pause.
+                      FilledButton(
+                        key: const Key('viewResults'),
+                        onPressed: _openSummary,
+                        child: const Text('View results'),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'The summary opens by itself in a moment.',
+                        textAlign: TextAlign.center,
+                        style: WoundText.footnote.copyWith(fontSize: 12.5, color: t.secondaryLabel),
+                      ),
+                    ] else
+                      OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Back')),
+                  ],
+                  const SizedBox(height: 14),
+                  InlineNotice(
+                    text: widget.services.analyzer is SampleWoundAnalyzer
+                        ? 'Prototype: calibration, segmentation, measurement and color analysis use demonstration values until '
+                              'the on-device pipeline is added. Saving is real, and the guidance is prepared in the background.'
+                        : 'The photo was analysed on this phone and was not uploaded. The guidance is prepared in the background.',
                   ),
                 ],
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
