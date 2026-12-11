@@ -125,7 +125,7 @@ void main() {
     await tapAndSettle(tester, find.byKey(const Key('viewGuidance')));
     expect(find.text('Evidence-Based Guidance'), findsOneWidget);
     expect(find.text('Fake advice [S1].'), findsOneWidget);
-    await tester.pageBack();
+    await tester.tap(find.byKey(const Key('back'))); // the glass app bar's round back button
     await settle(tester);
 
     await tapAndSettle(tester, find.byKey(const Key('done')));

@@ -43,6 +43,7 @@ class GlassAppBar extends StatelessWidget implements PreferredSizeWidget {
                         child: Center(
                           widthFactor: 1,
                           child: RoundIconButton(
+                            key: const Key('back'),
                             icon: WoundIcons.chevronLeft,
                             semanticLabel: 'Back',
                             onPressed: onBack ?? () => Navigator.of(context).maybePop(),

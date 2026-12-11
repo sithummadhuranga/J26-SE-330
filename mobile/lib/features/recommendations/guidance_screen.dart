@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
-import '../../core/theme.dart';
-import '../../core/widgets.dart';
+import '../../core/ui/ui.dart' hide SyncStatus;
+import '../../core/widgets.dart' show formatTime;
 import 'chat_api.dart';
 import 'chat_repository.dart';
 import 'chat_screen.dart';
@@ -12,7 +12,13 @@ import 'guideline_figure.dart';
 /// Section text is shown exactly as sent; everything else (escalation, withheld, figures, evidence) is what the
 /// service's code wrote beside it. Keys the response does not carry are simply not shown.
 class GuidanceScreen extends StatelessWidget {
-  const GuidanceScreen({super.key, required this.services, required this.payload, required this.receivedAt, this.chatApi});
+  const GuidanceScreen({
+    super.key,
+    required this.services,
+    required this.payload,
+    required this.receivedAt,
+    this.chatApi,
+  });
 
   final AppServices services;
   final Map<String, dynamic> payload;
@@ -39,175 +45,181 @@ class GuidanceScreen extends StatelessWidget {
     final escalation = payload['escalation'] as Map<String, dynamic>?;
     final extractive = payload['mode'] == 'extractive';
     final trajectory = escalation?['triggered'] == true ? null : _trajectoryNote(escalation);
+    final t = context.tokens;
     return Scaffold(
-      appBar: AppBar(title: const Text('Evidence-Based Guidance')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      extendBodyBehindAppBar: true,
+      appBar: const GlassAppBar(title: 'Evidence-Based Guidance'),
+      body: WoundBackdrop(
+        child: BelowGlassAppBar(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
             children: [
-              Flexible(
-                child: WoundBadge(
-                  extractive ? 'Guideline extracts' : 'Generated summary',
-                  tone: BadgeTone.accent,
-                  icon: Icons.menu_book_outlined,
-                ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(
+                    child: StatusBadge(
+                      extractive ? 'Guideline extracts' : 'Generated summary',
+                      tone: StatusTone.accent,
+                      icon: Icons.menu_book_outlined,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Text(
+                      'Received ${formatTime(receivedAt)}',
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: WoundText.footnote.copyWith(fontSize: 12.5, color: t.secondaryLabel),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              Flexible(
-                child: Text(
-                  'Received ${formatTime(receivedAt)}',
-                  textAlign: TextAlign.end,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-            ],
-          ),
-          if (escalation?['triggered'] == true) ...[
-            const SizedBox(height: 14),
-            _EscalationBanner(escalation!),
-          ],
-          if (trajectory != null) ...[
-            const SizedBox(height: 14),
-            Row(
-              key: const Key('trajectory'),
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.timeline_rounded, size: 16, color: WoundColors.textTertiary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(trajectory, style: const TextStyle(fontSize: 12.5, color: WoundColors.textSecondary)),
+              if (escalation?['triggered'] == true) ...[const SizedBox(height: 14), _EscalationBanner(escalation!)],
+              if (trajectory != null) ...[
+                const SizedBox(height: 14),
+                Row(
+                  key: const Key('trajectory'),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.timeline_rounded, size: 18, color: t.tint),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(trajectory, style: WoundText.notice.copyWith(color: t.mutedLabel)),
+                    ),
+                  ],
                 ),
               ],
-            ),
-          ],
-          const SizedBox(height: 14),
-          if (sections.isEmpty)
-            const EmptyState(
-              icon: Icons.menu_book_outlined,
-              title: 'No guidance sections',
-              message: 'The service returned no guidance for this assessment.',
-            ),
-          for (final s in sections) ...[
-            WoundCard(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(s['heading'] as String? ?? '', style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 6),
-                  Text(s['text'] as String? ?? '', style: const TextStyle(fontSize: 14, height: 1.5)),
-                  if ((s['citationTags'] as List?)?.isNotEmpty ?? false) ...[
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final tag in (s['citationTags'] as List).cast<String>())
-                          _CitationChip(tag: tag, source: citations[tag]?['source'] as String?),
+              const SizedBox(height: 14),
+              if (sections.isEmpty)
+                const StateCard.empty(
+                  icon: Icons.menu_book_outlined,
+                  title: 'No guidance sections',
+                  body: 'The service returned no guidance for this assessment.',
+                ),
+              for (final s in sections) ...[_SectionCard(s, citations), const SizedBox(height: 14)],
+              if (withheld.isNotEmpty || recordNext.isNotEmpty) ...[
+                const SectionLabel('Not shown until more is recorded'),
+                SurfaceCard(
+                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final w in withheld) ...[
+                        KvRow(
+                          label: _fieldLabel(w['missingField'] as String? ?? ''),
+                          value: StatusBadge(
+                            '${w['blockedCount'] ?? 0} withheld',
+                            tone: StatusTone.warning,
+                            icon: Icons.visibility_off_outlined,
+                          ),
+                        ),
+                        if (w['message'] case final String message when message.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Text(message, style: WoundText.footnote.copyWith(color: t.secondaryLabel)),
+                          ),
                       ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
-          if (withheld.isNotEmpty || recordNext.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            const SectionTitle('Not shown until more is recorded'),
-            WoundCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final w in withheld) ...[
-                    KeyValueRow(
-                      _fieldLabel(w['missingField'] as String? ?? ''),
-                      WoundBadge('${w['blockedCount'] ?? 0} withheld', tone: BadgeTone.warning),
-                    ),
-                    if (w['message'] case final String message when message.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Text(message, style: const TextStyle(fontSize: 12, color: WoundColors.textTertiary)),
-                      ),
-                  ],
-                  if (recordNext.isNotEmpty) ...[
-                    if (withheld.isNotEmpty) const Divider(height: 18),
-                    Text(
-                      'Record next: ${recordNext.map(_fieldLabel).join(', ')}',
-                      key: const Key('recordNext'),
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: WoundColors.accentDark),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
-          if (figures.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            const SectionTitle('Figures'),
-            for (final f in figures) ...[
-              GuidelineFigureCard(key: Key('figure-${f['figureId']}'), figures: services.figures, entry: f),
-              const SizedBox(height: 12),
-            ],
-          ],
-          if (citationList.isNotEmpty) ...[
-            WoundCard(
-              padding: EdgeInsets.zero,
-              child: Theme(
-                // ExpansionTile draws divider lines by default; the card already frames it.
-                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                child: ExpansionTile(
-                  title: Text(
-                    'Evidence (${citationList.length} ${citationList.length == 1 ? 'passage' : 'passages'})',
-                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                      if (recordNext.isNotEmpty) ...[
+                        if (withheld.isNotEmpty) const KvDivider(),
+                        const SizedBox(height: 8),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(Icons.edit_note_rounded, size: 20, color: t.tint),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Record next: ${recordNext.map(_fieldLabel).join(', ')}',
+                                key: const Key('recordNext'),
+                                style: WoundText.subhead.copyWith(fontWeight: FontWeight.w700, color: t.onTintFill),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
                   ),
-                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  children: [for (final c in citationList) _EvidenceRow(c)],
                 ),
+                const SizedBox(height: 14),
+              ],
+              if (figures.isNotEmpty) ...[
+                const SectionLabel('Figures'),
+                for (final f in figures) ...[
+                  GuidelineFigureCard(key: Key('figure-${f['figureId']}'), figures: services.figures, entry: f),
+                  const SizedBox(height: 14),
+                ],
+              ],
+              if (citationList.isNotEmpty) ...[
+                SurfaceCard(
+                  padding: EdgeInsets.zero,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: ExpansionTile(
+                      minTileHeight: 56,
+                      tilePadding: const EdgeInsets.symmetric(horizontal: 18),
+                      iconColor: t.label,
+                      collapsedIconColor: t.label,
+                      leading: Icon(Icons.format_quote_rounded, color: t.tint),
+                      title: Text(
+                        'Evidence (${citationList.length} ${citationList.length == 1 ? 'passage' : 'passages'})',
+                        style: WoundText.subhead.copyWith(fontSize: 15, fontWeight: FontWeight.w700, color: t.label),
+                      ),
+                      childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                      children: [for (final c in citationList) _EvidenceRow(c)],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
+              // The stand-in service (corpus "stub-…") has no chat, so say that instead of offering a button that can only fail.
+              if (payload['caseId'] is String &&
+                  payload['revision'] is int &&
+                  '${payload['corpusVersion']}'.startsWith('stub')) ...[
+                const InlineNotice(
+                  key: Key('chatNotConnected'),
+                  icon: Icons.forum_outlined,
+                  tone: NoticeTone.neutral,
+                  text: 'Follow-up questions need the guideline service, which is not connected in this setup.',
+                ),
+                const SizedBox(height: 14),
+              ] else if (payload['caseId'] case final String caseId when payload['revision'] is int) ...[
+                FilledButton.icon(
+                  key: const Key('askAboutGuidance'),
+                  style: FilledButton.styleFrom(backgroundColor: t.tintFill, foregroundColor: t.onTintFill),
+                  icon: const Icon(Icons.forum_outlined),
+                  label: const Text('Ask about this guidance'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ChatScreen(
+                        chats: ChatRepository(
+                          services.db,
+                          chatApi ?? HttpChatApi(Uri.parse(syncBaseUrl)),
+                          services.auth,
+                        ),
+                        assessmentId: caseId,
+                        revision: payload['revision'] as int,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
+              const InlineNotice(
+                text:
+                    'Decision-support information only. Guidance is drawn from published guidelines; clinical assessment and '
+                    'treatment decisions remain with the clinician.',
               ),
-            ),
-            const SizedBox(height: 12),
-          ],
-          // The stand-in service (corpus "stub-…") has no chat, so say that instead of offering a button that can only fail.
-          if (payload['caseId'] is String && payload['revision'] is int && '${payload['corpusVersion']}'.startsWith('stub')) ...[
-            const NoticeStrip(
-              'Follow-up questions need the guideline service, which is not connected in this setup.',
-              icon: Icons.forum_outlined,
-              key: Key('chatNotConnected'),
-            ),
-            const SizedBox(height: 12),
-          ] else if (payload['caseId'] case final String caseId when payload['revision'] is int) ...[
-            OutlinedButton.icon(
-              key: const Key('askAboutGuidance'),
-              icon: const Icon(Icons.forum_outlined),
-              label: const Text('Ask about this guidance'),
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => ChatScreen(
-                  chats: ChatRepository(services.db, chatApi ?? HttpChatApi(Uri.parse(syncBaseUrl)), services.auth),
-                  assessmentId: caseId,
-                  revision: payload['revision'] as int,
-                ),
-              )),
-            ),
-            const SizedBox(height: 12),
-          ],
-          const NoticeStrip(
-            'Decision-support information only. Guidance is drawn from published guidelines; clinical assessment and '
-            'treatment decisions remain with the clinician.',
-            icon: Icons.info_outline_rounded,
+              const SizedBox(height: 10),
+              Text(
+                'Guideline snapshot ${payload['corpusVersion'] ?? '—'}',
+                textAlign: TextAlign.center,
+                style: WoundText.mono.copyWith(fontSize: 11.5, color: t.secondaryLabel),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
-          Text(
-            'Guideline snapshot ${payload['corpusVersion'] ?? '—'}',
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 11.5, color: WoundColors.textTertiary),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -237,6 +249,88 @@ String _number(num n) {
   return fixed.endsWith('.0') ? fixed.substring(0, fixed.length - 2) : fixed;
 }
 
+/// One guidance section on a glass card: a blue icon tile and the heading, the text exactly as sent with its [Sn]
+/// tags picked out in blue, and a chip per cited source. Contraindications get an orange "do not" tile, so they are
+/// never read as advice to act on (rule 4); red stays for destructive actions.
+class _SectionCard extends StatelessWidget {
+  const _SectionCard(this.section, this.citations);
+
+  final Map<String, dynamic> section;
+  final Map<String, Map<String, dynamic>> citations;
+
+  static final _tag = RegExp(r'\[S\d+\]');
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final heading = section['heading'] as String? ?? '';
+    final text = section['text'] as String? ?? '';
+    final caution = heading.toLowerCase().startsWith('contraindication');
+    final body = WoundText.body.copyWith(fontSize: 15, height: 1.55, color: t.label);
+    final tagStyle = body.copyWith(
+      fontSize: 12.5,
+      fontWeight: FontWeight.w700,
+      color: t.onTintFill,
+      backgroundColor: t.tintFill,
+    );
+    // The text is split only for styling: read together, it is exactly what the service sent.
+    final spans = <TextSpan>[];
+    var at = 0;
+    for (final m in _tag.allMatches(text)) {
+      if (m.start > at) spans.add(TextSpan(text: text.substring(at, m.start)));
+      spans.add(TextSpan(text: m[0], style: tagStyle));
+      at = m.end;
+    }
+    if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
+    final tags = ((section['citationTags'] as List?) ?? const []).cast<String>();
+    return SurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: caution ? t.warningFill : t.tint,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(
+                  caution ? Icons.do_not_disturb_on_outlined : Icons.medical_information_outlined,
+                  size: 19,
+                  color: caution ? t.warning : t.onTint,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    heading,
+                    style: WoundText.title3.copyWith(fontSize: 18, fontWeight: FontWeight.w700, color: t.label),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text.rich(TextSpan(style: body, children: spans)),
+          if (tags.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [for (final tag in tags) _CitationChip(tag: tag, source: citations[tag]?['source'] as String?)],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Stalled healing (rule 5): orange and prominent, an icon tile, the measured weeks and reduction, the rule line.
 class _EscalationBanner extends StatelessWidget {
   const _EscalationBanner(this.escalation);
 
@@ -244,37 +338,58 @@ class _EscalationBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     final weeks = escalation['elapsedWeeks'], par = escalation['par'], rule = escalation['rule'];
     final measured = [
       if (weeks is num) 'after ${_number(weeks)} weeks',
       if (par is num) '(${_number(par)}% area reduction)',
     ].join(' ');
-    return Container(
-      key: const Key('escalation'),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: WoundColors.warningSoft, borderRadius: BorderRadius.circular(WoundRadii.m)),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.trending_flat_rounded, color: WoundColors.warning),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Healing may be stalled${measured.isEmpty ? '' : ' $measured'}. Consider specialist review.',
-                  style: const TextStyle(color: WoundColors.warning, fontWeight: FontWeight.w700),
-                ),
-                if (rule is String && rule.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text('Rule $rule, measured from capture times',
-                      style: const TextStyle(fontSize: 12, color: WoundColors.warning)),
-                ],
-              ],
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Container(
+        key: const Key('escalation'),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: t.warningNotice.withValues(alpha: 1),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: const Color(0xFFF3B877), width: 1.5),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(color: const Color(0xFFB25000), borderRadius: BorderRadius.circular(13)),
+              child: const Icon(Icons.trending_flat_rounded, color: Colors.white),
             ),
-          ),
-        ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Healing may be stalled${measured.isEmpty ? '' : ' $measured'}. Consider specialist review.',
+                    style: WoundText.body.copyWith(
+                      fontSize: 16,
+                      height: 1.35,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF7A3500),
+                    ),
+                  ),
+                  if (rule is String && rule.isNotEmpty) ...[
+                    const SizedBox(height: 5),
+                    Text(
+                      'Rule $rule, measured from capture times',
+                      style: WoundText.footnote.copyWith(fontSize: 12.5, color: t.warning),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -288,6 +403,7 @@ class _EvidenceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     final tag = citation['tag'] as String? ?? '';
     final where = [
       if (citation['source'] case final String source) source,
@@ -296,7 +412,7 @@ class _EvidenceRow extends StatelessWidget {
     ].join(' · ');
     return Padding(
       key: Key('evidence-$tag'),
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -306,9 +422,9 @@ class _EvidenceRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (where.isNotEmpty) Text(where, style: const TextStyle(fontSize: 12.5)),
+                if (where.isNotEmpty) Text(where, style: WoundText.footnote.copyWith(color: t.label)),
                 if (citation['grade'] case final String grade)
-                  Text(grade, style: const TextStyle(fontSize: 12, color: WoundColors.textSecondary)),
+                  Text(grade, style: WoundText.footnote.copyWith(fontSize: 12.5, color: t.secondaryLabel)),
               ],
             ),
           ),
@@ -318,6 +434,7 @@ class _EvidenceRow extends StatelessWidget {
   }
 }
 
+/// A citation chip (`.chip`): deep blue on the blue tint.
 class _CitationChip extends StatelessWidget {
   const _CitationChip({required this.tag, required this.source});
 
@@ -325,12 +442,16 @@ class _CitationChip extends StatelessWidget {
   final String? source;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-    decoration: BoxDecoration(color: WoundColors.accentSoft, borderRadius: BorderRadius.circular(8)),
-    child: Text(
-      source == null ? tag : '$tag · $source',
-      style: const TextStyle(color: WoundColors.accentDark, fontSize: 11.5, fontWeight: FontWeight.w700),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 28),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(color: t.tintFill, borderRadius: BorderRadius.circular(WoundRadii.chip)),
+      child: Text(
+        source == null ? tag : '$tag · $source',
+        style: WoundText.chip.copyWith(fontSize: 12, fontWeight: FontWeight.w700, color: t.onTintFill),
+      ),
+    );
+  }
 }
