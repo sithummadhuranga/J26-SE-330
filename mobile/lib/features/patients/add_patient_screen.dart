@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
-import '../../core/theme.dart';
-import '../../core/widgets.dart';
+import '../../core/ui/ui.dart' hide SyncStatus;
 import '../sync/data/patient_repository.dart';
 
 /// Adds a patient using just a label, and the phone makes up a pseudonymous id. Closes with the new patient.
@@ -43,42 +42,59 @@ class _AddPatientScreenState extends State<AddPatientScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Add Patient')),
-    body: ListView(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-      children: [
-        const FieldLabel('Patient label'),
-        TextField(
-          key: const Key('patientLabel'),
-          controller: _label,
-          autofocus: true,
-          maxLength: PatientRepository.maxAliasLength,
-          textCapitalization: TextCapitalization.characters,
-          decoration: InputDecoration(hintText: 'e.g. A.F. — bed 12', errorText: _error, counterText: ''),
-          onSubmitted: (_) => _busy ? null : _save(),
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          'Use initials or a bed number, not the full name.',
-          style: TextStyle(fontSize: 12, color: WoundColors.textSecondary),
-        ),
-        const SizedBox(height: 18),
-        const NoticeStrip(
-          'The phone creates a pseudonymous patient ID. Only this label is shared with clinicians at your facility; '
-          'it never leaves with the assessment data or reaches the guidance service.',
-          icon: Icons.lock_outline_rounded,
-        ),
-        const SizedBox(height: 22),
-        DecoratedBox(
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(WoundRadii.m), boxShadow: WoundShadows.accent),
-          child: FilledButton(
-            key: const Key('savePatient'),
-            onPressed: _busy ? null : _save,
-            child: const Text('Save patient'),
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: const GlassAppBar(title: 'Add Patient'),
+      body: WoundBackdrop(
+        child: BelowGlassAppBar(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 32),
+            children: [
+              SurfaceCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text('Patient label', style: WoundText.fieldLabel.copyWith(color: t.mutedLabel)),
+                    ),
+                    TextField(
+                      key: const Key('patientLabel'),
+                      controller: _label,
+                      autofocus: true,
+                      maxLength: PatientRepository.maxAliasLength,
+                      textCapitalization: TextCapitalization.characters,
+                      style: WoundText.callout.copyWith(color: t.label),
+                      decoration: InputDecoration(hintText: 'e.g. A.F. — bed 12', errorText: _error, counterText: ''),
+                      onSubmitted: (_) => _busy ? null : _save(),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Use initials or a bed number, not the full name.',
+                      style: WoundText.footnote.copyWith(color: t.secondaryLabel),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              const InlineNotice(
+                icon: WoundIcons.lock,
+                text:
+                    'The phone creates a pseudonymous patient ID. Only this label is shared with clinicians at your facility; '
+                    'it never leaves with the assessment data or reaches the guidance service.',
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const Key('savePatient'),
+                onPressed: _busy ? null : _save,
+                child: const Text('Save patient'),
+              ),
+            ],
           ),
         ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
