@@ -40,6 +40,10 @@ class AssessmentView {
   String get pedalPulses => _clinical['pedalPulses'] as String;
   String get protectiveSensation => _clinical['protectiveSensation'] as String;
 
+  /// Event 1.1's answers (DRAFT, Member 3); a 1.0 record has none of them, which is shown as not recorded.
+  String clinical(String field) => _clinical[field] as String? ?? 'not_recorded';
+  String get woundId => event['woundId'] as String;
+
   /// A short reference that's easy to read, like "WA-1A2B3C4D". The full id stays on the record.
   String get displayId => displayIdOf(assessmentId);
 

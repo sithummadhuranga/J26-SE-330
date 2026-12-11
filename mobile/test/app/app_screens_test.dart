@@ -92,19 +92,27 @@ void main() {
     await tapAndSettle(tester, find.byKey(const Key('useImage')));
     expect(find.text('Analyzing Assessment'), findsOneWidget);
 
-    // Four analysis steps, then the save, then the sync that brings the advice back.
+    // Four analysis steps and the save; then the summary opens by itself and fetches the guidance in the background.
+    expect(find.text('Evidence retrieval'), findsNothing, reason: 'the analysis no longer waits for the guidance');
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(seconds: 1));
       await settle(tester);
     }
-    expect(find.text('Analysis complete'), findsOneWidget);
+    expect(find.text('Assessment Summary'), findsOneWidget);
     expect(gateway.storedEvents, hasLength(1), reason: 'the assessment reached the server');
     final stored = gateway.storedEvents.values.single;
-    expect(stored['clinicalAssessment'], {'pedalPulses': 'present', 'protectiveSensation': 'absent'});
+    // Event 1.1 (DRAFT, Member 3): every key is saved; what the nurse did not answer stays not recorded.
+    expect(stored['clinicalAssessment'], {
+      'pedalPulses': 'present',
+      'protectiveSensation': 'absent',
+      'ulcerLocation': 'not_recorded',
+      'probeToBone': 'not_recorded',
+      'infectionGrade': 'not_recorded',
+      'toeDeformity': 'not_recorded',
+      'previousPlantarUlcer': 'not_recorded',
+    });
     expect(stored['patientRef'], matches(RegExp(r'^p-[0-9a-f]{6,32}$')), reason: 'unlinked: a fresh pseudonymous ref');
 
-    await tapAndSettle(tester, find.byKey(const Key('viewResults')));
-    expect(find.text('Assessment Summary'), findsOneWidget);
     expect(find.byKey(const Key('woundArea')), findsOneWidget);
     expect(find.text('Advice ready'), findsOneWidget);
     // It's a long page, so scroll down to the clinical answers and the guidance button like a clinician would.

@@ -6,8 +6,6 @@ import '../../app/app_services.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../sync/data/queue_repository.dart';
-import '../sync/data/tables.dart';
-import '../sync/engine/sync_engine.dart';
 import 'analysis/wound_analyzer.dart';
 import 'assessment_detail_screen.dart';
 import 'assessment_draft.dart';
@@ -15,45 +13,6 @@ import 'assessment_view.dart';
 import 'media_store.dart';
 
 enum StepState { pending, active, done, attention }
-
-/// What the guidance step says for the queue status and the last sync. Null while it is simply still working. The reason a sync
-/// gave ([SyncReport.detail]) is shown, so that a problem can be found from the screen instead of from the server's logs.
-@visibleForTesting
-(StepState, String?)? describeAdviceWait(QueueStatus? status, SyncReport report) {
-  String withDetail(String text) => report.detail == null || report.detail!.isEmpty ? text : '$text (${report.detail})';
-  if (status == QueueStatus.complete || status == QueueStatus.superseded) return (StepState.done, null);
-  if (status == QueueStatus.rejected) return (StepState.attention, withDetail('The server did not accept this assessment.'));
-  if (status == QueueStatus.adviceDeferred) {
-    return (
-      StepState.attention,
-      'The guideline service could not answer yet. It tries again by itself; the assessment is saved and synced.',
-    );
-  }
-  switch (report.outcome) {
-    case SyncOutcome.offline || SyncOutcome.serverBusy || SyncOutcome.backingOff:
-      return (StepState.attention, withDetail('Offline or the server is busy: the assessment is saved, and guidance will arrive once it syncs.'));
-    case SyncOutcome.needsSignIn:
-      return (StepState.attention, 'Sign in again to sync. The assessment is saved.');
-    default:
-      return null;
-  }
-}
-
-/// The guidance did not arrive in time: say what the last sync said.
-@visibleForTesting
-(StepState, String?) describeAdviceTimeout(SyncReport report) => (
-  StepState.attention,
-  'Synced, but still waiting for guidance (last sync: ${report.outcome.name}'
-      '${report.detail == null || report.detail!.isEmpty ? '' : ', ${report.detail}'}). It will appear when it is ready.',
-);
-
-/// Something unexpected went wrong while waiting: show what it was, cut to a readable length.
-@visibleForTesting
-(StepState, String?) describeAdviceError(Object error) {
-  final text = '$error'.replaceAll(RegExp(r'\s+'), ' ');
-  final short = text.length > 140 ? '${text.substring(0, 140)}…' : text;
-  return (StepState.attention, 'The assessment is saved, but checking for guidance failed: ${error.runtimeType}: $short');
-}
 
 class _Step {
   _Step(this.label);
@@ -63,32 +22,31 @@ class _Step {
   String? note;
 }
 
-/// Runs the assessment. It saves to the encrypted queue first, then syncs and waits for advice.
-/// If the phone is offline, the assessment just waits in the queue.
+/// Runs the assessment on this phone and saves it to the encrypted queue, then opens the summary. The guidance is not waited
+/// for here: the summary fetches it in the background and says whether it is preparing, offline or ready.
 class ProcessingScreen extends StatefulWidget {
   const ProcessingScreen({
     super.key,
     required this.services,
     required this.draft,
-    this.adviceTimeout = const Duration(seconds: 45),
-    this.adviceRetry = const Duration(milliseconds: 2500),
+    this.openSummaryAfter = const Duration(milliseconds: 700),
   });
 
   final AppServices services;
   final AssessmentDraft draft;
-  final Duration adviceTimeout;
-  final Duration adviceRetry;
+
+  /// How long the finished steps stay on screen before the summary opens.
+  final Duration openSummaryAfter;
 
   @override
   State<ProcessingScreen> createState() => _ProcessingScreenState();
 }
 
 class _ProcessingScreenState extends State<ProcessingScreen> {
-  // The first four steps are the analyzer's own stages, then saving and the guidance.
+  // The first four steps are the analyzer's own stages, then saving.
   final _steps = [
     for (final stage in AnalysisStage.values) _Step(stage.label),
     _Step('Saved on this phone'),
-    _Step('Evidence retrieval'),
   ];
   bool _finished = false;
   bool _saved = false;
@@ -142,19 +100,21 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
     _saved = true;
     await _keepPhoto();
     _set(4, StepState.done);
-
-    _set(5, StepState.active);
-    StepState state;
-    String? note;
-    try {
-      (state, note) = await _waitForAdvice();
-    } catch (e) {
-      // The assessment is already saved in the queue, so whatever went wrong here, it will still sync later. Say what it was.
-      (state, note) = describeAdviceError(e);
-    }
-    _set(5, state, note);
-    if (mounted) setState(() => _finished = true);
+    if (!mounted) return;
+    setState(() => _finished = true);
+    await Future<void>.delayed(widget.openSummaryAfter);
+    if (mounted) _openSummary();
   }
+
+  void _openSummary() => Navigator.of(context).pushReplacement(
+    MaterialPageRoute<void>(
+      builder: (_) => AssessmentDetailScreen(
+        services: widget.services,
+        assessmentId: widget.draft.assessmentId,
+        fromNewAssessment: true,
+      ),
+    ),
+  );
 
   /// Runs the on-device analysis, ticking off each stage as the analyzer reaches it. Returns false if it failed.
   /// Then the failed stage says why, and nothing is saved.
@@ -200,27 +160,6 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
     } catch (_) {
       return 'Could not save on this phone. Go back and try again.';
     }
-  }
-
-  Future<(StepState, String?)> _waitForAdvice() async {
-    final s = widget.services;
-    final deadline = DateTime.now().add(widget.adviceTimeout);
-    while (mounted) {
-      final report = await s.scheduler.syncNow();
-      final status = await _status();
-      final described = describeAdviceWait(status, report);
-      if (described != null) return described;
-      if (DateTime.now().isAfter(deadline)) return describeAdviceTimeout(report);
-      await Future<void>.delayed(widget.adviceRetry);
-    }
-    return (StepState.pending, null);
-  }
-
-  Future<QueueStatus?> _status() async {
-    for (final r in await widget.services.queue.all()) {
-      if (r.eventId == widget.draft.eventId) return r.status;
-    }
-    return null;
   }
 
   @override
@@ -269,17 +208,10 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
                     borderRadius: BorderRadius.circular(WoundRadii.m),
                     boxShadow: WoundShadows.accent,
                   ),
+                  // The summary opens by itself; this is for a nurse quicker than the pause.
                   child: FilledButton(
                     key: const Key('viewResults'),
-                    onPressed: () => Navigator.of(context).pushReplacement(
-                      MaterialPageRoute<void>(
-                        builder: (_) => AssessmentDetailScreen(
-                          services: widget.services,
-                          assessmentId: widget.draft.assessmentId,
-                          fromNewAssessment: true,
-                        ),
-                      ),
-                    ),
+                    onPressed: _openSummary,
                     child: const Text('View results'),
                   ),
                 )
@@ -290,8 +222,8 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
             NoticeStrip(
               widget.services.analyzer is SampleWoundAnalyzer
                   ? 'Prototype: calibration, segmentation, measurement and color analysis use demonstration values until '
-                      'the on-device pipeline is added. Saving and evidence retrieval are real.'
-                  : 'The photo was analysed on this phone and was not uploaded. Saving and evidence retrieval are real.',
+                      'the on-device pipeline is added. Saving is real, and the guidance is prepared in the background.'
+                  : 'The photo was analysed on this phone and was not uploaded. The guidance is prepared in the background.',
               icon: Icons.info_outline_rounded,
             ),
           ],

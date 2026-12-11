@@ -1,71 +1,66 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:melanin_wound_cdss/features/assessment/processing_screen.dart';
+import 'package:melanin_wound_cdss/features/assessment/guidance_status.dart';
 import 'package:melanin_wound_cdss/features/sync/data/tables.dart';
 import 'package:melanin_wound_cdss/features/sync/engine/sync_engine.dart';
 
 void main() {
   SyncReport report(SyncOutcome o, {String? detail}) => SyncReport(o, detail: detail);
 
-  group('what the guidance step says', () {
-    test('advice that arrived is done, with nothing to explain', () {
-      expect(describeAdviceWait(QueueStatus.complete, report(SyncOutcome.success)), (StepState.done, null));
-      expect(describeAdviceWait(QueueStatus.superseded, report(SyncOutcome.success)), (StepState.done, null));
+  group('what the summary says while the guidance has not arrived', () {
+    test('a refused or replaced assessment has nothing to wait for', () {
+      expect(guidanceExpected(QueueStatus.rejected), isFalse);
+      expect(guidanceExpected(QueueStatus.superseded), isFalse);
+      for (final s in [QueueStatus.pending, QueueStatus.inFlight, QueueStatus.accepted, QueueStatus.adviceDeferred, QueueStatus.complete]) {
+        expect(guidanceExpected(s), isTrue, reason: '$s');
+      }
     });
 
     test('a rejected assessment says so and keeps the server\'s detail', () {
-      final (state, note) = describeAdviceWait(QueueStatus.rejected, report(SyncOutcome.success, detail: 'schema: areaMm2 must be >= 0'))!;
-      expect(state, StepState.attention);
+      final (wait, note) = describeGuidanceWait(QueueStatus.rejected, report(SyncOutcome.success, detail: 'schema: areaMm2 must be >= 0'));
+      expect(wait, GuidanceWait.none);
       expect(note, contains('did not accept'));
       expect(note, contains('areaMm2 must be >= 0'));
     });
 
-    test('advice the server deferred is named as the guideline service not answering, not as a slow sync', () {
-      final (state, note) = describeAdviceWait(QueueStatus.adviceDeferred, report(SyncOutcome.success))!;
-      expect(state, StepState.attention);
+    test('advice the server deferred is named as the guideline service not answering', () {
+      final (wait, note) = describeGuidanceWait(QueueStatus.adviceDeferred, report(SyncOutcome.success));
+      expect(wait, GuidanceWait.attention);
       expect(note, contains('guideline service could not answer yet'));
       expect(note, contains('tries again by itself'));
-      expect(note, isNot(contains('taking longer')));
     });
 
-    test('offline and busy say so and show the reason the sync gave', () {
+    test('offline and busy say offline, that it is saved, and the reason the sync gave', () {
       for (final o in [SyncOutcome.offline, SyncOutcome.serverBusy, SyncOutcome.backingOff]) {
-        final (state, note) = describeAdviceWait(QueueStatus.accepted, report(o, detail: 'connection reset'))!;
-        expect(state, StepState.attention, reason: '$o');
-        expect(note, contains('saved'), reason: '$o');
-        expect(note, contains('connection reset'), reason: '$o');
+        for (final s in [QueueStatus.pending, QueueStatus.accepted]) {
+          final (wait, note) = describeGuidanceWait(s, report(o, detail: 'connection reset'));
+          expect(wait, GuidanceWait.offline, reason: '$o $s');
+          expect(note, contains('Offline'), reason: '$o $s');
+          expect(note, contains('saved on this phone'), reason: '$o $s');
+          expect(note, contains('connection reset'), reason: '$o $s');
+        }
       }
-      expect(describeAdviceWait(QueueStatus.accepted, report(SyncOutcome.offline))!.$2, isNot(contains('(')));
+      expect(describeGuidanceWait(QueueStatus.pending, report(SyncOutcome.offline)).$2, isNot(contains('(')));
     });
 
     test('a signed-out phone is told to sign in again', () {
-      expect(describeAdviceWait(QueueStatus.accepted, report(SyncOutcome.needsSignIn))!.$2, contains('Sign in again'));
+      final (wait, note) = describeGuidanceWait(QueueStatus.pending, report(SyncOutcome.needsSignIn));
+      expect(wait, GuidanceWait.attention);
+      expect(note, contains('Sign in again'));
     });
 
-    test('while it is simply still working there is nothing to say yet', () {
-      expect(describeAdviceWait(QueueStatus.accepted, report(SyncOutcome.success)), isNull);
+    test('before and during the first sync it is preparing', () {
+      expect(describeGuidanceWait(QueueStatus.pending, null), (GuidanceWait.preparing, 'Sending the assessment for guidance…'));
+      final (wait, note) = describeGuidanceWait(QueueStatus.accepted, report(SyncOutcome.success));
+      expect(wait, GuidanceWait.preparing);
+      expect(note, contains('Preparing guidance'));
     });
 
-    test('running out of time names the last sync result and its detail', () {
-      final (state, note) = describeAdviceTimeout(report(SyncOutcome.success, detail: 'no change for this assessment'));
-      expect(state, StepState.attention);
-      expect(note, contains('still waiting'));
+    test('a long wait names the last sync result and its detail instead of looking stuck', () {
+      final (wait, note) = describeGuidanceWait(QueueStatus.accepted, report(SyncOutcome.success, detail: 'no change'), slow: true);
+      expect(wait, GuidanceWait.preparing);
+      expect(note, contains('Still preparing'));
       expect(note, contains('success'));
-      expect(note, contains('no change for this assessment'));
-    });
-  });
-
-  group('what an unexpected error says', () {
-    test('shows the kind of error and its message instead of hiding it', () {
-      final (state, note) = describeAdviceError(StateError('database is closed'));
-      expect(state, StepState.attention);
-      expect(note, contains('saved'));
-      expect(note, contains('StateError'));
-      expect(note, contains('database is closed'));
-    });
-
-    test('a very long message is cut short', () {
-      final (_, note) = describeAdviceError(Exception('x' * 600));
-      expect(note!.length, lessThan(260));
+      expect(note, contains('no change'));
     });
   });
 }

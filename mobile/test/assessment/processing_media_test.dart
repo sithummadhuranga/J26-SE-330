@@ -68,6 +68,15 @@ void main() {
     return draft;
   }
 
+  // The analysis screen opens the summary by itself, which watches the database: leave it so Drift can close its
+  // streams on the test's clock.
+  Future<void> leave(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
   testWidgets('once saved, the photo and the wound outline are kept on the phone under the assessment id', (tester) async {
     final a = _OutlineAnalyzer();
     final draft = await run(tester, analyzer: a, bytes: Uint8List.fromList([1, 2, 3]));
@@ -76,6 +85,7 @@ void main() {
     expect(media!.photo, [1, 2, 3]);
     expect(media.outline, isNotNull);
     expect(media.outline!.mask[1000], 1);
+    await leave(tester);
   });
 
   testWidgets('the results screen shows that photo, and the segmentation tab draws the real outline on it', (tester) async {
@@ -154,8 +164,21 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
       await tester.scrollUntilVisible(find.text('Analysis details'), 300, scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(find.text('Analysis details'));
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Analysis details'));
       await tester.pump(const Duration(milliseconds: 400));
+      // The clinical card is taller with event 1.1's answers, so scroll the opened details into view; with real
+      // measurements, scroll to the end so the note would be built if it were there.
+      final list = find.byType(Scrollable).first;
+      if (real) {
+        for (var i = 0; i < 6; i++) {
+          await tester.drag(list, const Offset(0, -400));
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      } else {
+        await tester.scrollUntilVisible(find.textContaining('demonstration data'), 200, scrollable: list);
+      }
       expect(find.textContaining('demonstration data'), real ? findsNothing : findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       for (var i = 0; i < 5; i++) {
@@ -168,6 +191,7 @@ void main() {
     final a = _OutlineAnalyzer();
     final draft = await run(tester, analyzer: a);
     expect(await tester.runAsync(() => services.media.load(draft.assessmentId)), isNull);
+    await leave(tester);
   });
 
   testWidgets('an analyzer with no outline to give still keeps the photo', (tester) async {
@@ -176,6 +200,7 @@ void main() {
     final media = await tester.runAsync(() => services.media.load(draft.assessmentId));
     expect(media!.photo, [7]);
     expect(media.outline, isNull);
+    await leave(tester);
   });
 
   testWidgets('the analysis screen shows the photo that was taken, not the illustration', (tester) async {
@@ -185,5 +210,6 @@ void main() {
     ]);
     await run(tester, analyzer: _OutlineAnalyzer(), bytes: png);
     expect(find.byType(Image), findsWidgets);
+    await leave(tester);
   });
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show BooleanExpressionOperators, OrderingTerm;
@@ -9,8 +10,11 @@ import '../../core/widgets.dart';
 import '../recommendations/guidance_screen.dart';
 import '../sync/data/app_database.dart';
 import '../sync/data/tables.dart';
+import '../sync/engine/sync_engine.dart';
 import 'analysis/wound_analyzer.dart';
 import 'assessment_view.dart';
+import 'clinical_labels.dart';
+import 'guidance_status.dart';
 import 'media_store.dart';
 
 /// The assessment summary, with measurements, answers, sync status and a link to the guidance.
@@ -21,10 +25,19 @@ class AssessmentDetailScreen extends StatefulWidget {
     required this.services,
     required this.assessmentId,
     this.fromNewAssessment = false,
+    this.guidanceRetry = const Duration(seconds: 3),
+    this.guidanceSlowRetry = const Duration(seconds: 15),
+    this.guidanceSlowAfter = const Duration(minutes: 1),
   });
 
   final AppServices services;
   final String assessmentId;
+
+  /// While the guidance has not arrived, the screen syncs every [guidanceRetry], and every [guidanceSlowRetry] once it has
+  /// waited [guidanceSlowAfter], so a phone left on this screen does not keep the server busy.
+  final Duration guidanceRetry;
+  final Duration guidanceSlowRetry;
+  final Duration guidanceSlowAfter;
 
   /// True when we got here from "View results" at the end of a new assessment. Then we offer a "Done" button
   /// that goes back to Home.
@@ -36,6 +49,51 @@ class AssessmentDetailScreen extends StatefulWidget {
 
 class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
   bool _segmentation = false;
+
+  // The background fetch of the guidance: the last sync's result, and when the waiting began.
+  SyncReport? _lastSync;
+  final _waitingSince = DateTime.now();
+  Timer? _next;
+  bool _disposed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchGuidance();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _next?.cancel();
+    super.dispose();
+  }
+
+  bool get _slow => DateTime.now().difference(_waitingSince) >= widget.guidanceSlowAfter;
+
+  /// Syncs until this assessment's guidance is on the phone, the server refused it, or the screen closes.
+  Future<void> _fetchGuidance() async {
+    if (_disposed || !await _stillWaiting()) return;
+    final report = await widget.services.scheduler.syncNow();
+    if (_disposed) return;
+    setState(() => _lastSync = report);
+    if (!await _stillWaiting() || _disposed) return;
+    _next = Timer(_slow ? widget.guidanceSlowRetry : widget.guidanceRetry, _fetchGuidance);
+  }
+
+  Future<bool> _stillWaiting() async {
+    final db = widget.services.db;
+    final latest = await (db.select(db.woundEventQueue)
+          ..where((q) => q.assessmentId.equals(widget.assessmentId))
+          ..orderBy([(q) => OrderingTerm.desc(q.revision)])
+          ..limit(1))
+        .getSingleOrNull();
+    if (latest == null || !guidanceExpected(latest.status)) return false;
+    final advice = await (db.select(db.recommendationLocal)
+          ..where((r) => r.assessmentId.equals(widget.assessmentId) & r.revision.equals(latest.revision)))
+        .getSingleOrNull();
+    return advice == null;
+  }
 
   Stream<List<QueuedEvent>> _rows() {
     final db = widget.services.db;
@@ -217,8 +275,21 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const SectionTitle('Clinical assessment'),
+                  // Align fills the half it gets, so a short name sits at the right edge like the other answers.
+                  KeyValueRow(
+                    'Ulcer site',
+                    Flexible(
+                      child: Align(
+                        key: const Key('ulcerSiteValue'),
+                        alignment: Alignment.centerRight,
+                        child: Text(ClinicalLabels.site(v.clinical('ulcerLocation')).en, style: _value, textAlign: TextAlign.right),
+                      ),
+                    ),
+                  ),
                   KeyValueRow('Pedal pulses', Text(triStateLabel(v.pedalPulses), style: _value)),
                   KeyValueRow('Protective sensation', Text(triStateLabel(v.protectiveSensation), style: _value)),
+                  for (final field in const ['probeToBone', 'infectionGrade', 'toeDeformity', 'previousPlantarUlcer'])
+                    KeyValueRow(ClinicalLabels.field(field).en, Text(ClinicalLabels.answer(v.clinical(field)).en, style: _value)),
                 ],
               ),
             ),
@@ -261,6 +332,8 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
               builder: (context, adviceSnap) => _GuidanceButton(
                 advice: adviceSnap.data,
                 status: v.status,
+                lastSync: _lastSync,
+                slow: _slow,
                 onOpen: (advice) => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => GuidanceScreen(
@@ -286,21 +359,29 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
   }
 }
 
+/// The guidance button. Until the guidance arrives it is disabled, with a line saying whether it is preparing (a spinner),
+/// waiting for the network, or needs something from the nurse; it turns on by itself when the guidance is stored.
 class _GuidanceButton extends StatelessWidget {
-  const _GuidanceButton({required this.advice, required this.status, required this.onOpen});
+  const _GuidanceButton({required this.advice, required this.status, required this.lastSync, required this.slow, required this.onOpen});
 
   final RecommendationLocalData? advice;
   final QueueStatus status;
+  final SyncReport? lastSync;
+  final bool slow;
   final void Function(RecommendationLocalData) onOpen;
 
   @override
   Widget build(BuildContext context) {
     final ready = advice != null;
-    final why = switch (status) {
-      QueueStatus.pending || QueueStatus.inFlight => 'Guidance arrives after this assessment syncs.',
-      QueueStatus.rejected => 'The server did not accept this assessment, so there is no guidance.',
-      QueueStatus.superseded => 'A newer revision of this assessment received the guidance.',
-      _ => 'Waiting for guidance from the server. It appears here automatically.',
+    final (wait, why) = describeGuidanceWait(status, lastSync, slow: slow);
+    final (Widget icon, Color colour) = switch (wait) {
+      GuidanceWait.preparing => (
+        const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+        WoundColors.accentDark,
+      ),
+      GuidanceWait.offline => (const Icon(Icons.cloud_off_rounded, size: 16, color: WoundColors.warning), WoundColors.warning),
+      GuidanceWait.attention => (const Icon(Icons.priority_high_rounded, size: 16, color: WoundColors.warning), WoundColors.warning),
+      GuidanceWait.none => (const Icon(Icons.info_outline_rounded, size: 16, color: WoundColors.textTertiary), WoundColors.textTertiary),
     };
     return Column(
       children: [
@@ -317,12 +398,22 @@ class _GuidanceButton extends StatelessWidget {
           ),
         ),
         if (!ready) ...[
-          const SizedBox(height: 8),
-          Text(
-            why,
-            key: const Key('guidancePending'),
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12, color: WoundColors.textTertiary),
+          const SizedBox(height: 10),
+          Row(
+            key: Key('guidance-${wait.name}'),
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(padding: const EdgeInsets.only(top: 1), child: icon),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  why,
+                  key: const Key('guidancePending'),
+                  style: TextStyle(fontSize: 12.5, color: colour, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
           ),
         ],
       ],
