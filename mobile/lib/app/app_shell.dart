@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../core/theme.dart';
+import '../core/ui/ui.dart' hide SyncStatus;
+import '../features/assessment/new_assessment_screen.dart';
 import '../features/history/history_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/patients/patients_screen.dart';
@@ -10,7 +11,8 @@ import '../features/sync/ui/sign_in_screen.dart';
 import 'app_services.dart';
 import 'connection.dart';
 
-/// The app once someone is signed in: the Home, Patients, History and Profile tabs, plus an offline banner.
+/// The app once someone is signed in: the Home, Patients, History and Profile tabs on the floating tab bar, the
+/// camera button that starts an assessment, and the offline or signed-out notice above every tab.
 class AppShell extends StatefulWidget {
   const AppShell({super.key, required this.services, required this.onSignedOut});
 
@@ -26,6 +28,10 @@ class _AppShellState extends State<AppShell> {
 
   void _goTo(int tab) => setState(() => _tab = tab);
 
+  void _newAssessment() => Navigator.of(
+    context,
+  ).push(MaterialPageRoute<void>(builder: (_) => NewAssessmentScreen(services: widget.services)));
+
   @override
   Widget build(BuildContext context) {
     final s = widget.services;
@@ -35,65 +41,42 @@ class _AppShellState extends State<AppShell> {
       HistoryScreen(services: s),
       ProfileScreen(services: s, onSignedOut: widget.onSignedOut),
     ];
-    return Scaffold(
-      body: ValueListenableBuilder<SyncStatus>(
-        valueListenable: s.scheduler.status,
-        builder: (context, status, _) {
-          final connection = connectionOf(status);
-          final banner = _OfflineBanner.textFor(connection) != null;
-          return Column(
-            children: [
-              _OfflineBanner(
-                connection: connection,
-                onTap: connection == Connection.signInNeeded ? () => SignInScreen.again(context, s) : null,
-              ),
-              // The banner already sits below the status bar, so the page underneath shouldn't add that padding again.
-              Expanded(
-                child: MediaQuery.removePadding(
-                  context: context,
-                  removeTop: banner,
-                  child: IndexedStack(index: _tab, children: pages),
+    // One page background behind the tabs and the tab bar. Content stops above the bar, so nothing is ever hidden
+    // under it, including on the tabs not rebuilt yet.
+    return WoundBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: ValueListenableBuilder<SyncStatus>(
+          valueListenable: s.scheduler.status,
+          builder: (context, status, _) {
+            final connection = connectionOf(status);
+            final banner = _OfflineBanner.textFor(connection) != null;
+            return Column(
+              children: [
+                _OfflineBanner(
+                  connection: connection,
+                  onTap: connection == Connection.signInNeeded ? () => SignInScreen.again(context, s) : null,
                 ),
-              ),
-            ],
-          );
-        },
-      ),
-      bottomNavigationBar: DecoratedBox(
-        decoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: WoundColors.border)),
+                // The notice already sits below the status bar, so the page underneath shouldn't add that padding again.
+                Expanded(
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeTop: banner,
+                    child: IndexedStack(index: _tab, children: pages),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
-        child: NavigationBar(
-          selectedIndex: _tab,
-          onDestinationSelected: _goTo,
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home_rounded),
-              label: 'Home',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.people_outline_rounded),
-              selectedIcon: Icon(Icons.people_rounded),
-              label: 'Patients',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.history_rounded),
-              selectedIcon: Icon(Icons.history_rounded),
-              label: 'History',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.person_outline_rounded),
-              selectedIcon: Icon(Icons.person_rounded),
-              label: 'Profile',
-            ),
-          ],
-        ),
+        bottomNavigationBar: FloatingTabDock(currentIndex: _tab, onSelect: _goTo, onPrimary: _newAssessment),
       ),
     );
   }
 }
 
+/// The orange glass notice (`.note.nw`) while the phone is offline or signed out of sync. Signed out, a tap opens
+/// sign-in.
 class _OfflineBanner extends StatelessWidget {
   const _OfflineBanner({required this.connection, this.onTap});
 
@@ -109,30 +92,29 @@ class _OfflineBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = textFor(connection);
+    final notice = text == null
+        ? null
+        : InlineNotice(
+            tone: NoticeTone.attention,
+            icon: connection == Connection.offline ? Icons.wifi_off_rounded : WoundIcons.personAlert,
+            text: text,
+          );
     return AnimatedSize(
-      duration: const Duration(milliseconds: 200),
-      child: text == null
+      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : WoundMotion.short,
+      child: notice == null
           ? const SizedBox(width: double.infinity)
-          : GestureDetector(
-              onTap: onTap,
-              child: Container(
-                key: const Key('offlineBanner'),
-                width: double.infinity,
-                color: WoundColors.warningSoft,
-                padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + 8, 16, 8),
-                child: Row(
-                  children: [
-                    const Icon(Icons.wifi_off_rounded, size: 15, color: WoundColors.warning),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        text,
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: WoundColors.warning),
-                      ),
+          : Padding(
+              key: const Key('offlineBanner'),
+              padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + 8, 16, 4),
+              child: onTap == null
+                  ? notice
+                  : Pressable(
+                      onPressed: onTap,
+                      semanticLabel: text,
+                      excludeChildSemantics: true,
+                      borderRadius: BorderRadius.circular(WoundRadii.notice),
+                      child: notice,
                     ),
-                  ],
-                ),
-              ),
             ),
     );
   }

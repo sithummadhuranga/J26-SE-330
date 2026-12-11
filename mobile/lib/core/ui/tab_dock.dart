@@ -129,6 +129,8 @@ class _TabButton extends StatelessWidget {
     final t = context.tokens;
     final color = on ? t.primary : t.onDock;
     return Pressable(
+      // Only the active tab shows its name, so tests and tools find a tab by this key (or its semantics label).
+      key: Key('tab-${tab.label}'),
       onPressed: onTap,
       selected: on,
       semanticLabel: tab.label,

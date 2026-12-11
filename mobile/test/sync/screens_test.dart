@@ -31,6 +31,9 @@ void main() {
   }
 
   Future<void> tapSignIn(WidgetTester tester) async {
+    // On a short screen the button is below the sign-in panel: scroll to it first, as a person would.
+    await tester.ensureVisible(find.byKey(const Key('signInButton')));
+    await tester.pump();
     await tester.runAsync(() async {
       await tester.tap(find.byKey(const Key('signInButton')));
       await Future<void>.delayed(const Duration(milliseconds: 50));

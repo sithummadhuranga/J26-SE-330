@@ -409,7 +409,12 @@ class RecordCard extends StatelessWidget {
                   style: WoundText.subhead.copyWith(fontSize: 15, fontWeight: FontWeight.w700, color: t.label),
                 ),
                 const SizedBox(height: 2),
-                Text(subtitle, style: WoundText.footnote.copyWith(color: t.secondaryLabel)),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: WoundText.footnote.copyWith(color: t.secondaryLabel),
+                ),
                 if (status != null) ...[const SizedBox(height: 8), status!],
               ],
             ),

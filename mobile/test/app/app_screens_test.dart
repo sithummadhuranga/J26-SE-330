@@ -136,7 +136,7 @@ void main() {
 
   testWidgets('patients: add one by label, and the label reaches the server on the next sync', (tester) async {
     await open(tester);
-    await tapAndSettle(tester, find.text('Patients'));
+    await tapAndSettle(tester, find.byKey(const Key('tab-Patients')));
     expect(find.text('No patients yet'), findsOneWidget);
 
     await tapAndSettle(tester, find.byKey(const Key('addPatient')));
@@ -162,7 +162,7 @@ void main() {
 
   testWidgets('without a session, Profile and the banner say to sign in again', (tester) async {
     await open(tester, signIn: false);
-    await tapAndSettle(tester, find.text('Profile'));
+    await tapAndSettle(tester, find.byKey(const Key('tab-Profile')));
     await tapAndSettle(tester, find.byKey(const Key('syncNow')));
     expect(find.textContaining('Sign in again to sync'), findsOneWidget);
     expect(find.byKey(const Key('offlineBanner')), findsOneWidget);
@@ -229,7 +229,7 @@ void main() {
     await open(tester);
     gateway.reachable = false;
     await services.queue.enqueue(sampleEvent());
-    await tapAndSettle(tester, find.text('Profile'));
+    await tapAndSettle(tester, find.byKey(const Key('tab-Profile')));
 
     await tapAndSettle(tester, find.byKey(const Key('signOut')));
     expect(find.textContaining('1 assessment has not reached the server yet'), findsOneWidget);
@@ -245,7 +245,7 @@ void main() {
 
   Future<void> openAccount(WidgetTester tester) async {
     account.thisDevice = await services.queue.deviceId();
-    await tapAndSettle(tester, find.text('Profile'));
+    await tapAndSettle(tester, find.byKey(const Key('tab-Profile')));
     await tapAndSettle(tester, find.byKey(const Key('account')));
   }
 

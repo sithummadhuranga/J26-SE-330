@@ -35,7 +35,8 @@ String syncSummary(SyncStatus s) => switch (connectionOf(s)) {
   Connection.unknown => 'Not synced yet',
 };
 
-/// The rounded status pill in the Home header.
+/// The connection pill in the Home header (blue glass): white, 40 tall, an icon and the word in the state's colour,
+/// a spinner while syncing. Colour is never the only signal (rule 15). A tap syncs now, or opens sign-in.
 class ConnectionPill extends StatelessWidget {
   const ConnectionPill({super.key, required this.connection, this.onTap});
 
@@ -44,32 +45,43 @@ class ConnectionPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (icon, fg, bg) = switch (connection) {
-      Connection.connected => (Icons.wifi_rounded, WoundColors.success, WoundColors.successSoft),
-      Connection.syncing => (Icons.sync_rounded, WoundColors.accentDark, WoundColors.accentSoft),
-      Connection.offline => (Icons.wifi_off_rounded, WoundColors.warning, WoundColors.warningSoft),
-      Connection.signInNeeded => (Icons.lock_outline_rounded, WoundColors.error, WoundColors.errorSoft),
-      Connection.unknown => (Icons.cloud_queue_rounded, WoundColors.textSecondary, WoundColors.surfaceAlt),
+    final t = context.tokens;
+    final (icon, fg) = switch (connection) {
+      Connection.connected => (Icons.wifi_rounded, t.success),
+      Connection.syncing => (Icons.sync_rounded, t.tint),
+      Connection.offline => (Icons.wifi_off_rounded, t.warning),
+      Connection.signInNeeded => (Icons.lock_outline_rounded, t.destructive),
+      Connection.unknown => (Icons.cloud_queue_rounded, t.secondaryLabel),
     };
-    return Material(
-      color: bg,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        key: const Key('connectionPill'),
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 14, color: fg),
-              const SizedBox(width: 5),
-              Text(
-                connectionLabel(connection),
-                style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w700),
-              ),
-            ],
+    final label = connectionLabel(connection);
+    return Semantics(
+      button: true,
+      label: 'Sync status: $label. ${connection == Connection.signInNeeded ? 'Sign in' : 'Sync now'}',
+      excludeSemantics: true,
+      child: Material(
+        color: t.cell,
+        shape: StadiumBorder(side: BorderSide(color: t.outline)),
+        child: InkWell(
+          key: const Key('connectionPill'),
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 40),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (connection == Connection.syncing && !MediaQuery.disableAnimationsOf(context))
+                  SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: fg))
+                else
+                  Icon(icon, size: 16, color: fg),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: WoundText.subhead.copyWith(fontSize: 13, fontWeight: FontWeight.w700, color: fg),
+                ),
+              ],
+            ),
           ),
         ),
       ),

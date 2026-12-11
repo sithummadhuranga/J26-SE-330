@@ -4,7 +4,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
-import '../../core/theme.dart';
+import '../../core/ui/ui.dart' hide SyncStatus;
 import '../../core/widgets.dart';
 import '../sync/data/app_database.dart';
 import '../sync/data/tables.dart';
@@ -13,7 +13,7 @@ import 'media_store.dart';
 /// One saved assessment, the way the screens show it. It's read from the queued wound event
 /// (contracts/wound-event.schema.json).
 class AssessmentView {
-  AssessmentView(this.row); 
+  AssessmentView(this.row);
 
   final QueuedEvent row;
 
@@ -195,7 +195,8 @@ class _RealOutlinePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RealOutlinePainter old) => old.points != points || old.photoWidth != photoWidth || old.photoHeight != photoHeight;
+  bool shouldRepaint(_RealOutlinePainter old) =>
+      old.points != points || old.photoWidth != photoWidth || old.photoHeight != photoHeight;
 }
 
 /// A stand-in wound picture, used until the capture module (Member 1) provides real photos.
@@ -270,8 +271,8 @@ class _WoundPainter extends CustomPainter {
   bool shouldRepaint(_WoundPainter old) => old.seed != seed || old.showMarker != showMarker;
 }
 
-/// The card used in the History and Home lists. It shows the thumbnail, reference, date, patient,
-/// sync state and area.
+/// The card used in the History and Home lists (blue glass "Assessment card"): a 60 px thumbnail on the neutral
+/// grey, the reference, the date and patient, the sync state as a badge with words, and the area.
 class AssessmentCard extends StatelessWidget {
   const AssessmentCard({super.key, required this.view, required this.patientLabel, required this.onTap, this.media});
 
@@ -285,40 +286,35 @@ class AssessmentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, tone) = syncLabel(view.status);
-    return WoundCard(
+    return RecordCard(
       key: Key('assessment-${view.assessmentId}'),
-      padding: const EdgeInsets.all(12),
-      onTap: onTap,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 48,
-            height: 48,
-            child: media == null
-                ? WoundIllustration(seed: view.assessmentId.hashCode, borderRadius: 11)
-                : AssessmentPhoto(store: media!, assessmentId: view.assessmentId, borderRadius: 11, cacheWidth: 150),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(view.displayId, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                const SizedBox(height: 3),
-                Text(
-                  '${formatDate(view.capturedAt)} · $patientLabel',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 6),
-                WoundBadge(label, tone: tone),
-              ],
-            ),
-          ),
-          Text(formatArea(view.areaMm2), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-        ],
+      onPressed: onTap,
+      semanticLabel:
+          '${view.displayId}, ${formatDate(view.capturedAt)}, $patientLabel, $label, area ${formatArea(view.areaMm2)}',
+      leading: ExcludeSemantics(
+        child: Container(
+          width: 60,
+          height: 60,
+          decoration: BoxDecoration(color: WoundTokens.imageSurface, borderRadius: BorderRadius.circular(16)),
+          child: media == null
+              ? WoundIllustration(seed: view.assessmentId.hashCode, borderRadius: 16)
+              : AssessmentPhoto(store: media!, assessmentId: view.assessmentId, borderRadius: 16, cacheWidth: 180),
+        ),
       ),
+      title: view.displayId,
+      subtitle: '${formatDate(view.capturedAt)} · $patientLabel',
+      status: StatusBadge(label, tone: statusToneOf(tone)),
+      value: formatArea(view.areaMm2),
+      valueCaption: 'area',
     );
   }
 }
+
+/// The blue glass badge tone for a sync label's tone.
+StatusTone statusToneOf(BadgeTone tone) => switch (tone) {
+  BadgeTone.success => StatusTone.success,
+  BadgeTone.warning => StatusTone.warning,
+  BadgeTone.error => StatusTone.error,
+  BadgeTone.neutral => StatusTone.neutral,
+  BadgeTone.accent => StatusTone.accent,
+};
