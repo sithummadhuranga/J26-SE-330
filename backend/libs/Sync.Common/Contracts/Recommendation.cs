@@ -15,7 +15,7 @@ public sealed record RecommendationRequest(
     JsonElement ClinicalAssessment,
     IReadOnlyList<HealingHistoryPoint> HealingHistory)
 {
-    public const string CurrentContractVersion = "1.0";
+    public const string CurrentContractVersion = "1.1";   // DRAFT (Member 3): adds toeDeformity, previousPlantarUlcer
 }
 
 /// <summary>Wound analytics without fitzpatrickClass, to send no more data than needed (§10.2).</summary>

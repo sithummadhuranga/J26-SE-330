@@ -45,6 +45,33 @@ public class MapperTests
             .Select(d => $"{d.InstanceLocation}: {d.Errors!.Values.First()}") ?? []));
     }
 
+    // DRAFT 1.1 (Member 3): the nurse form's five new keys reach the guidance service as they were recorded.
+    [Fact]
+    public void A_1_1_assessment_passes_every_clinical_key_and_stays_valid()
+    {
+        var clinical = JsonSerializer.SerializeToElement(new
+        {
+            pedalPulses = "present", protectiveSensation = "absent", ulcerLocation = "plantar_hallux", probeToBone = "absent",
+            infectionGrade = "mild", toeDeformity = "none", previousPlantarUlcer = "no",
+        });
+        var request = RecommendationRequestMapper.Build(Context(Guid.NewGuid(), 1) with { ClinicalAssessment = clinical });
+        var json = JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web);
+        Assert.True(RequestSchema.Evaluate(json).IsValid);
+        Assert.Equal("1.1", json.GetProperty("contractVersion").GetString());
+        var sent = json.GetProperty("clinicalAssessment");
+        Assert.Equal(("plantar_hallux", "absent", "mild", "none", "no"), (sent.GetProperty("ulcerLocation").GetString(),
+            sent.GetProperty("probeToBone").GetString(), sent.GetProperty("infectionGrade").GetString(),
+            sent.GetProperty("toeDeformity").GetString(), sent.GetProperty("previousPlantarUlcer").GetString()));
+    }
+
+    [Fact]
+    public void A_1_0_assessment_sends_the_new_keys_as_not_recorded()
+    {
+        var sent = Build(out _).GetProperty("clinicalAssessment");
+        Assert.Equal("not_recorded", sent.GetProperty("toeDeformity").GetString());
+        Assert.Equal("not_recorded", sent.GetProperty("previousPlantarUlcer").GetString());
+    }
+
     [Fact]
     public void Case_id_is_the_assessment_id()
     {
