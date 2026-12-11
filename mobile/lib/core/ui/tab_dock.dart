@@ -21,8 +21,9 @@ const woundTabs = [
   DockTab(label: 'Profile', icon: WoundIcons.person, selectedIcon: WoundIcons.personFill),
 ];
 
-/// The floating glass tab bar with the round primary action beside it (`.tabdock`).
-/// [mini] is the collapsed form after scrolling (52 px, icons only).
+/// The floating tab bar (§6): a dark glass capsule where the active tab is a white pill with its icon and label and
+/// the others are icons only (each with its name for screen readers), and the round dusty-blue camera button
+/// beside it. [mini] is the collapsed form after scrolling (52 px, no label on the active tab either).
 class FloatingTabDock extends StatelessWidget {
   const FloatingTabDock({
     super.key,
@@ -48,17 +49,19 @@ class FloatingTabDock extends StatelessWidget {
     final t = context.tokens;
     final reduce = MediaQuery.disableAnimationsOf(context);
     final duration = reduce ? Duration.zero : WoundMotion.long;
-    final height = mini ? 52.0 : 64.0;
+    final height = mini ? 52.0 : 62.0;
     final bottom = MediaQuery.paddingOf(context).bottom;
 
-    // Tab bars don't scale with text size (HIG); the accessibility label carries the name.
+    // Tab bars don't scale with text size; the accessibility label carries the name.
     return MediaQuery.withNoTextScaling(
       child: Padding(
-        padding: EdgeInsets.fromLTRB(14, 0, 14, bottom > 16 ? bottom - 8 : 8),
+        padding: EdgeInsets.fromLTRB(14, 0, 14, 16 + bottom),
         child: Row(
           children: [
             Expanded(
               child: GlassSurface(
+                color: t.dock,
+                rim: Colors.white.withValues(alpha: 0.12),
                 child: AnimatedContainer(
                   duration: duration,
                   curve: WoundMotion.spring,
@@ -71,14 +74,23 @@ class FloatingTabDock extends StatelessWidget {
                     child: Row(
                       children: [
                         for (var i = 0; i < tabs.length; i++)
-                          Expanded(child: _TabButton(tab: tabs[i], on: i == currentIndex, mini: mini, onTap: () => onSelect(i))),
+                          Expanded(
+                            // The active tab shows its name too, so it gets more of the row.
+                            flex: i == currentIndex && !mini ? 2 : 1,
+                            child: _TabButton(
+                              tab: tabs[i],
+                              on: i == currentIndex,
+                              mini: mini,
+                              onTap: () => onSelect(i),
+                            ),
+                          ),
                       ],
                     ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Pressable(
               onPressed: onPrimary,
               semanticLabel: primaryLabel,
@@ -89,11 +101,12 @@ class FloatingTabDock extends StatelessWidget {
                 width: height,
                 height: height,
                 decoration: BoxDecoration(
-                  color: t.tint,
+                  color: t.brand,
                   shape: BoxShape.circle,
-                  boxShadow: const [BoxShadow(color: Color(0x2E000000), blurRadius: 2, offset: Offset(0, 1))],
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.7), width: 4),
+                  boxShadow: t.raisedCardShadow,
                 ),
-                child: Icon(primaryIcon, size: 28, color: t.onTint),
+                child: Icon(primaryIcon, size: 26, color: t.onBrand),
               ),
             ),
           ],
@@ -114,7 +127,7 @@ class _TabButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final color = on ? t.tint : t.label;
+    final color = on ? t.primary : t.onDock;
     return Pressable(
       onPressed: onTap,
       selected: on,
@@ -125,17 +138,26 @@ class _TabButton extends StatelessWidget {
         duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : WoundMotion.medium,
         curve: WoundMotion.spring,
         decoration: BoxDecoration(
-          color: on ? t.fill : Colors.transparent,
+          color: on ? Colors.white : Colors.transparent,
           borderRadius: BorderRadius.circular(WoundRadii.pill),
         ),
         alignment: Alignment.center,
-        child: Column(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(on ? tab.selectedIcon : tab.icon, size: 25, color: color),
-            if (!mini) ...[
-              const SizedBox(height: 1),
-              Text(tab.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: WoundText.tab.copyWith(color: color)),
+            Icon(on ? tab.selectedIcon : tab.icon, size: 22, color: color),
+            if (on && !mini) ...[
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  tab.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.fade,
+                  softWrap: false,
+                  style: WoundText.tab.copyWith(color: color),
+                ),
+              ),
             ],
           ],
         ),

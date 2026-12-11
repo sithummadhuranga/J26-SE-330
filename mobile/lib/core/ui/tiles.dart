@@ -54,8 +54,7 @@ class RowTile extends StatelessWidget {
   );
 }
 
-/// A patient avatar: the last two digits of the facility ID on one of five colours (never a name, hard rule 8).
-/// The colour comes from the ID, so the same patient always gets the same colour.
+/// A patient avatar: the last two characters of the ID in deep blue on the blue tint (never a name, rule 10).
 class PatientAvatar extends StatelessWidget {
   const PatientAvatar({super.key, required this.patientId});
 
@@ -73,12 +72,12 @@ class PatientAvatar extends StatelessWidget {
     child: SizedBox.square(
       dimension: 32,
       child: DecoratedBox(
-        decoration: BoxDecoration(color: colorFor(patientId), borderRadius: BorderRadius.circular(10)),
+        decoration: BoxDecoration(color: context.tokens.tintFill, shape: BoxShape.circle),
         child: Center(
           child: MediaQuery.withNoTextScaling(
             child: Text(
               shortFor(patientId),
-              style: WoundText.chip.copyWith(color: Colors.white),
+              style: WoundText.chip.copyWith(fontWeight: FontWeight.w700, color: context.tokens.onTintFill),
             ),
           ),
         ),
@@ -114,10 +113,10 @@ class TileCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: t.cell,
+          color: t.card,
           borderRadius: BorderRadius.circular(WoundRadii.m),
           boxShadow: t.cardShadow,
-          border: t.cellBorder.a == 0 ? null : Border.all(color: t.cellBorder),
+          border: Border.all(color: t.cardRim),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

@@ -57,12 +57,13 @@ void main() {
 
   testWidgets('patient picker shows 25 rows, then "Showing 25 of N"', (tester) async {
     final patients = [
-      for (var i = 0; i < 40; i++) PickerPatient(id: (100 + i).toString(), ward: 'Ward ${i % 3 + 1}', site: 'Left heel'),
+      for (var i = 0; i < 40; i++)
+        PickerPatient(id: (100 + i).toString(), ward: 'Ward ${i % 3 + 1}', site: 'Left heel'),
     ];
-    await tester.pumpWidget(
-      _host(PatientPicker(patients: patients, onSelect: (_) {}, onAddNew: (_) {})),
-    );
-    await tester.scrollUntilVisible(find.textContaining('Showing 25 of 40'), 400);
+    await tester.pumpWidget(_host(PatientPicker(patients: patients, onSelect: (_) {}, onAddNew: (_) {})));
+    // The picker has a horizontal chip row too: scroll the vertical list.
+    final list = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down).first;
+    await tester.scrollUntilVisible(find.textContaining('Showing 25 of 40'), 400, scrollable: list);
     expect(find.textContaining('Showing 25 of 40'), findsOneWidget);
   });
 
@@ -109,6 +110,124 @@ void main() {
     expect(find.bySemanticsLabel('Sync status: Saved on this phone. Open sync.'), findsOneWidget);
   });
 
+  group('blue glass components', () {
+    testWidgets('choice grid: Not recorded looks exactly like the other answers and reports the choice', (
+      tester,
+    ) async {
+      var value = 'not_recorded';
+      await tester.pumpWidget(
+        _host(
+          StatefulBuilder(
+            builder: (context, setState) => ChoiceGrid<String>(
+              choices: const [
+                Choice('present', 'Present', 'ඇත'),
+                Choice('absent', 'Absent', 'නැත'),
+                Choice('not_recorded', 'Not recorded', 'සටහන් කර නැත'),
+              ],
+              selected: value,
+              onChanged: (v) => setState(() => value = v),
+              choiceKey: (v) => Key('c-$v'),
+            ),
+          ),
+        ),
+      );
+      BoxDecoration deco(String v) =>
+          tester
+                  .widget<AnimatedContainer>(
+                    find.descendant(of: find.byKey(Key('c-$v')), matching: find.byType(AnimatedContainer)),
+                  )
+                  .decoration!
+              as BoxDecoration;
+      Size size(String v) => tester.getSize(find.byKey(Key('c-$v')));
+      // Selected by default: ink. The others share one look and one size.
+      expect(deco('not_recorded').color, WoundTokens.light.primary);
+      expect(deco('present').color, deco('absent').color);
+      expect(size('present'), size('not_recorded'));
+      expect(size('present').height, greaterThanOrEqualTo(56));
+      await tester.tap(find.byKey(const Key('c-present')));
+      await tester.pump();
+      expect(value, 'present');
+      expect(deco('not_recorded').color, deco('absent').color, reason: 'unselected Not recorded is not dimmed');
+      expect(find.text('සටහන් කර නැත'), findsOneWidget, reason: 'both languages are shown');
+    });
+
+    testWidgets('a status badge always has words, and an icon when given', (tester) async {
+      await tester.pumpWidget(_host(const StatusBadge('Synced', tone: StatusTone.success, icon: WoundIcons.check)));
+      expect(find.text('Synced'), findsOneWidget);
+      expect(find.byIcon(WoundIcons.check), findsOneWidget);
+      expect(tester.getSize(find.byType(StatusBadge)).height, greaterThanOrEqualTo(28));
+    });
+
+    testWidgets('the tab dock names every tab for screen readers but shows the label only on the active one', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: FloatingTabDock(currentIndex: 1, onSelect: (_) {}, onPrimary: () {}),
+          ),
+        ),
+      );
+      expect(find.text('Patients'), findsOneWidget);
+      expect(find.text('Home'), findsNothing);
+      for (final label in ['Home', 'Patients', 'History', 'Profile', 'Start assessment']) {
+        expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
+      }
+    });
+
+    testWidgets('a destructive action in a confirmation sheet is red and waits for the tick', (tester) async {
+      var ended = false;
+      await tester.pumpWidget(
+        _host(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showWoundActionSheet(
+                context: context,
+                title: 'Sign out everywhere?',
+                message: 'This ends every session, including this one.',
+                confirmLabel: 'I understand',
+                actions: [SheetAction(label: 'Sign out everywhere', destructive: true, onPressed: () => ended = true)],
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('This ends every session, including this one.'), findsOneWidget);
+      await tester.tap(find.text('Sign out everywhere'));
+      await tester.pumpAndSettle();
+      expect(ended, isFalse, reason: 'disabled until ticked');
+      await tester.tap(find.text('I understand'));
+      await tester.pump();
+      await tester.tap(find.text('Sign out everywhere'));
+      await tester.pumpAndSettle();
+      expect(ended, isTrue);
+    });
+
+    testWidgets('progress steps say their status in words', (tester) async {
+      await tester.pumpWidget(
+        _host(
+          const Column(
+            children: [
+              ProgressStep(label: 'Segmentation', status: StepStatus.done, statusText: 'Completed'),
+              ProgressStep(
+                label: 'Saved on this phone',
+                status: StepStatus.attention,
+                statusText: 'Needs attention — x',
+                last: true,
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(find.text('Completed'), findsOneWidget);
+      expect(find.text('Needs attention — x'), findsOneWidget);
+    });
+  });
+
   testWidgets('components build in every theme and at 200 % text', (tester) async {
     for (final theme in [woundTheme(), woundDarkTheme(), woundHighContrastTheme(), woundHighContrastDarkTheme()]) {
       await tester.pumpWidget(
@@ -117,31 +236,76 @@ void main() {
           home: MediaQuery(
             data: const MediaQueryData(size: Size(390, 844), textScaler: TextScaler.linear(2)),
             child: Scaffold(
-              body: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  const BandHeader(title: 'Good morning', eyebrow: 'Monday 1 December', subtitle: 'Ward 3'),
-                  const SizedBox(height: 22),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TileCard(
-                          icon: WoundIcons.wave,
-                          category: TileCategory.assessments,
-                          value: '4',
-                          label: 'Today',
-                          onPressed: () {},
+              body: WoundBackdrop(
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    const BandHeader(title: 'Good morning', eyebrow: 'Monday 1 December', subtitle: 'Ward 3'),
+                    const SizedBox(height: 22),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TileCard(
+                            icon: WoundIcons.wave,
+                            category: TileCategory.assessments,
+                            value: '4',
+                            label: 'Today',
+                            onPressed: () {},
+                          ),
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 22),
+                    const StateCard.error(title: 'Couldn’t load recent assessments'),
+                    const SizedBox(height: 22),
+                    const LoadingRows(semanticLabel: 'Loading recent assessments'),
+                    const SizedBox(height: 22),
+                    WoundButton(label: 'Start assessment', onPressed: () {}, block: true),
+                    const SizedBox(height: 22),
+                    const InlineNotice(text: 'Photos stay on this phone.'),
+                    const SizedBox(height: 12),
+                    const InlineNotice(text: 'Advice delayed.', tone: NoticeTone.attention),
+                    const SizedBox(height: 12),
+                    SurfaceCard(
+                      child: Column(
+                        children: const [
+                          KvRow(
+                            label: 'Segmentation',
+                            value: StatusBadge('Completed', tone: StatusTone.success),
+                          ),
+                          KvDivider(),
+                          KvRow(label: 'Ulcer site', value: Text('Big toe, sole side (hallux)')),
+                        ],
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 22),
-                  const StateCard.error(title: 'Couldn’t load recent assessments'),
-                  const SizedBox(height: 22),
-                  const LoadingRows(semanticLabel: 'Loading recent assessments'),
-                  const SizedBox(height: 22),
-                  WoundButton(label: 'Start assessment', onPressed: () {}, block: true),
-                ],
+                    ),
+                    const SizedBox(height: 12),
+                    ChoiceGrid<String>(
+                      choices: const [
+                        Choice('uninfected', 'Uninfected', 'தொற்று இல்லை'),
+                        Choice('mild', 'Mild', 'லேசானது'),
+                        Choice('moderate', 'Moderate', 'மிதமானது'),
+                        Choice('severe', 'Severe', 'கடுமையானது'),
+                        Choice('not_recorded', 'Not recorded', 'பதிவு செய்யப்படவில்லை'),
+                      ],
+                      selected: 'not_recorded',
+                      onChanged: (_) {},
+                    ),
+                    const SizedBox(height: 12),
+                    const RecordCard(
+                      title: 'WA-7C21E9B0',
+                      subtitle: '10 Dec 2026 · Bed 4',
+                      value: '2.38 cm²',
+                      valueCaption: 'area',
+                    ),
+                    const SizedBox(height: 12),
+                    const ProgressStep(
+                      label: 'Saved on this phone',
+                      status: StepStatus.active,
+                      statusText: 'Processing…',
+                      last: true,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

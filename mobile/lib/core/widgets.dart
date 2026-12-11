@@ -24,7 +24,7 @@ class TabHeader extends StatelessWidget {
   );
 }
 
-/// A white rounded card with the soft shadow from the prototype.
+/// A glass card (blue glass `.card`), for screens not rebuilt yet. New code uses `SurfaceCard`.
 class WoundCard extends StatelessWidget {
   const WoundCard({super.key, required this.child, this.padding = const EdgeInsets.all(14), this.onTap});
 
@@ -34,18 +34,17 @@ class WoundCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: WoundColors.surface,
+    color: Colors.transparent,
     borderRadius: BorderRadius.circular(WoundRadii.m),
     child: InkWell(
       borderRadius: BorderRadius.circular(WoundRadii.m),
       onTap: onTap,
       child: Ink(
-        // The fill covers the shadow. Without it, the blurred shadow shows through and the card looks grey.
         decoration: BoxDecoration(
-          color: WoundColors.surface,
+          color: context.tokens.card,
           borderRadius: BorderRadius.circular(WoundRadii.m),
-          border: Border.all(color: WoundColors.border),
-          boxShadow: WoundShadows.card,
+          border: Border.all(color: context.tokens.cardRim),
+          boxShadow: context.tokens.cardShadow,
         ),
         child: Padding(padding: padding, child: child),
       ),
@@ -70,11 +69,12 @@ class WoundBadge extends StatelessWidget {
       BadgeTone.warning => (WoundColors.warningSoft, WoundColors.warning),
       BadgeTone.error => (WoundColors.errorSoft, WoundColors.error),
       BadgeTone.accent => (WoundColors.accentSoft, WoundColors.accentDark),
-      BadgeTone.neutral => (WoundColors.surfaceAlt, WoundColors.textSecondary),
+      BadgeTone.neutral => (Color(0xFFEDEFF2), Color(0xFF374151)),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+      constraints: const BoxConstraints(minHeight: 28),
+      padding: const EdgeInsets.symmetric(horizontal: 11),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(WoundRadii.chip)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -85,7 +85,7 @@ class WoundBadge extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: fg, fontSize: 11.5, fontWeight: FontWeight.w700),
+              style: WoundText.chip.copyWith(color: fg),
             ),
           ),
         ],
@@ -127,15 +127,19 @@ class NoticeStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(color: WoundColors.surfaceAlt, borderRadius: BorderRadius.circular(WoundRadii.field)),
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    decoration: BoxDecoration(
+      color: context.tokens.notice,
+      borderRadius: BorderRadius.circular(WoundRadii.notice),
+      border: Border.all(color: context.tokens.noticeRim),
+    ),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 15, color: WoundColors.textTertiary),
-        const SizedBox(width: 8),
+        Icon(icon, size: 18, color: context.tokens.tint),
+        const SizedBox(width: 10),
         Expanded(
-          child: Text(text, style: const TextStyle(fontSize: 12, color: WoundColors.textSecondary, height: 1.45)),
+          child: Text(text, style: WoundText.notice.copyWith(color: context.tokens.mutedLabel)),
         ),
       ],
     ),

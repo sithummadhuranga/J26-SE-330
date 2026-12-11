@@ -2,120 +2,67 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-/// The solid teal band behind the large title on Home, Patients, History and Profile, with a faint white
-/// measuring grid (8 px minor, 40 px major). The band paints beyond the header's own box, upwards behind the
-/// status bar and nav, and [extendBelow] pixels downwards, so the next widget in the column overlaps it.
-/// That is how the Home "New assessment" card sits half on the band.
+/// The large title at the top of Home, Patients, History and Profile (blue glass). There is no band any more: the
+/// header sits on the page's colour spots, with a small upper-case line above in clinical blue (Home: the date),
+/// the title in Outfit 32, and one secondary line under it. [trailing] sits on the right of the top line (the
+/// connection pill, or a round Add button).
 ///
-/// Place it as the first child of a scrolling column with 16 px side padding.
+/// Place it as the first child of a scrolling column with 16 px side padding. The name is kept from the earlier
+/// design so existing code keeps compiling.
 class BandHeader extends StatelessWidget {
   const BandHeader({
     super.key,
     required this.title,
     this.eyebrow,
     this.subtitle,
-    this.extendBelow = 12,
+    this.trailing,
+    @Deprecated('There is no band to extend; ignored.') this.extendBelow = 0,
   });
 
-  /// Large title, 34 pt.
+  /// Large title, Outfit 32.
   final String title;
 
-  /// Small upper-case line above the title (Home: the date).
+  /// Small upper-case line above the title.
   final String? eyebrow;
 
-  /// One line under the title (Home: clinician and ward).
+  /// One line under the title.
   final String? subtitle;
 
-  /// How far the band reaches below the header. 12 on most tab roots; 84 on Home, where the card overlaps.
+  final Widget? trailing;
+
   final double extendBelow;
-
-  /// Matches the scroll view's 16 px side padding, so the band runs edge to edge.
-  static const sideBleed = 16.0;
-
-  /// Enough to cover the status bar and floating nav above the first row.
-  static const topBleed = 200.0;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final faded = WoundTokens.onBand.withValues(alpha: 0.82);
-    return Semantics(
-      header: true,
-      child: CustomPaint(
-        painter: _BandPainter(
-          color: t.band,
-          minor: t.bandGridMinor,
-          major: t.bandGridMajor,
-          grid: t.showGridPattern,
-          extendBelow: extendBelow,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (eyebrow != null) ...[
-                Text(eyebrow!.toUpperCase(), style: WoundText.eyebrow.copyWith(color: faded)),
-                const SizedBox(height: 4),
-              ],
-              Text(title, style: WoundText.largeTitle.copyWith(color: WoundTokens.onBand)),
-              if (subtitle != null) ...[
-                const SizedBox(height: 4),
-                Text(subtitle!, style: WoundText.subhead.copyWith(color: faded)),
-              ],
-            ],
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (eyebrow != null) ...[
+                    Text(eyebrow!.toUpperCase(), style: WoundText.eyebrow.copyWith(color: t.tint)),
+                    const SizedBox(height: 6),
+                  ],
+                  Text(title, style: WoundText.largeTitle.copyWith(color: t.label)),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 6),
+                    Text(subtitle!, style: WoundText.subhead.copyWith(fontSize: 15, color: t.secondaryLabel)),
+                  ],
+                ],
+              ),
+            ),
           ),
-        ),
+          if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+        ],
       ),
     );
   }
-}
-
-class _BandPainter extends CustomPainter {
-  _BandPainter({
-    required this.color,
-    required this.minor,
-    required this.major,
-    required this.grid,
-    required this.extendBelow,
-  });
-
-  final Color color;
-  final Color minor;
-  final Color major;
-  final bool grid;
-  final double extendBelow;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Rect.fromLTRB(
-      -BandHeader.sideBleed,
-      -BandHeader.topBleed,
-      size.width + BandHeader.sideBleed,
-      size.height + extendBelow,
-    );
-    canvas.drawRect(rect, Paint()..color = color);
-    if (!grid) return;
-
-    final minorPaint = Paint()..color = minor;
-    final majorPaint = Paint()..color = major;
-    // Lines are 1 px wide, anchored to the band's top-left corner like the CSS background.
-    for (double x = rect.left; x < rect.right; x += 8) {
-      final isMajor = ((x - rect.left) / 8).round() % 5 == 0;
-      canvas.drawRect(Rect.fromLTWH(x, rect.top, 1, rect.height), isMajor ? majorPaint : minorPaint);
-    }
-    for (double y = rect.top; y < rect.bottom; y += 8) {
-      final isMajor = ((y - rect.top) / 8).round() % 5 == 0;
-      canvas.drawRect(Rect.fromLTWH(rect.left, y, rect.width, 1), isMajor ? majorPaint : minorPaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_BandPainter old) =>
-      old.color != color ||
-      old.minor != minor ||
-      old.major != major ||
-      old.grid != grid ||
-      old.extendBelow != extendBelow;
 }

@@ -3,16 +3,14 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import 'buttons.dart';
 import 'icons.dart';
 import 'pressable.dart';
 
-/// Opens a sheet in the prototype's style: strong glass, 22 px top corners, a grabber, a centred title with
-/// optional leading and trailing controls. [large] fills the screen below the status bar; otherwise 58 %.
-Future<T?> showWoundSheet<T>({
-  required BuildContext context,
-  required WidgetBuilder builder,
-  bool large = true,
-}) {
+/// Opens a sheet (`.sheet`): sheet glass blurred by 24, 30 px top corners, over the dimmed and blurred page.
+/// Put a [SheetHeader] first. [large] fills the screen below the status bar; otherwise it fits its content up to
+/// 92 % of the screen.
+Future<T?> showWoundSheet<T>({required BuildContext context, required WidgetBuilder builder, bool large = true}) {
   final t = context.tokens;
   return showModalBottomSheet<T>(
     context: context,
@@ -23,73 +21,70 @@ Future<T?> showWoundSheet<T>({
     barrierColor: t.scrim,
     builder: (context) {
       final height = MediaQuery.sizeOf(context).height;
-      return SizedBox(
-        height: large ? height - 14 : height * 0.58,
-        child: ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(WoundRadii.sheet)),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-            child: ColoredBox(color: context.tokens.glassStrong, child: builder(context)),
-          ),
+      final body = ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(WoundRadii.sheet)),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          child: ColoredBox(color: context.tokens.glassStrong, child: builder(context)),
         ),
       );
+      return large
+          ? SizedBox(height: height - 14, child: body)
+          : ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: height * 0.92),
+              child: body,
+            );
     },
   );
 }
 
-/// The grabber and title row at the top of a sheet (`.grabber` + `.sheet-h`).
+/// The grab handle and title row at the top of a sheet: a 40 × 5 handle, the title (21 Bold) on the left and the
+/// close button on the right. [leading] is for a back button inside a multi-step sheet.
 class SheetHeader extends StatelessWidget {
   const SheetHeader({super.key, required this.title, this.leading, this.trailing});
 
   final String title;
   final Widget? leading;
+
+  /// Usually a [SheetCloseButton].
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          height: 24,
-          child: Center(
-            child: Container(
-              width: 38,
-              height: 5,
-              decoration: BoxDecoration(color: t.fillStrong, borderRadius: BorderRadius.circular(3)),
-            ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 14, 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 40,
+            height: 5,
+            decoration: BoxDecoration(color: const Color(0xFFD1D7E0), borderRadius: BorderRadius.circular(3)),
           ),
-        ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+          const SizedBox(height: 10),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
             child: Row(
               children: [
-                Expanded(child: Align(alignment: Alignment.centerLeft, child: leading)),
-                Flexible(
-                  flex: 2,
+                if (leading != null) ...[leading!, const SizedBox(width: 8)],
+                Expanded(
                   child: Semantics(
                     header: true,
-                    child: Text(
-                      title,
-                      textAlign: TextAlign.center,
-                      style: WoundText.headline.copyWith(color: t.label),
-                    ),
+                    child: Text(title, style: WoundText.title2.copyWith(color: t.label)),
                   ),
                 ),
-                Expanded(child: Align(alignment: Alignment.centerRight, child: trailing)),
+                ?trailing,
               ],
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-/// The pinned footer of a sheet (`.sheet-foot`): the primary button on strong glass, fading in at the top edge.
+/// The pinned footer of a sheet: the buttons on sheet glass, fading in at the top edge.
 class SheetFooter extends StatelessWidget {
   const SheetFooter({super.key, required this.child});
 
@@ -100,7 +95,7 @@ class SheetFooter extends StatelessWidget {
     final t = context.tokens;
     final bottom = MediaQuery.paddingOf(context).bottom;
     return Container(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, bottom + 6),
+      padding: EdgeInsets.fromLTRB(20, 16, 20, bottom + 22),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -126,8 +121,9 @@ class SheetAction {
   final bool destructive;
 }
 
-/// An action sheet (`.asheet`) for destructive or security actions (hard rule 6). It always says what will happen
-/// in [message]. When [confirmLabel] is set, destructive actions stay disabled until the person ticks it.
+/// A confirmation sheet for destructive or security actions (rule 18): it always says what will happen in
+/// [message], then the actions as full-width buttons, stacked, and Cancel last. A destructive action is red
+/// (rule 14). When [confirmLabel] is set, destructive actions stay disabled until the person ticks it.
 Future<void> showWoundActionSheet({
   required BuildContext context,
   required String title,
@@ -139,6 +135,7 @@ Future<void> showWoundActionSheet({
   final t = context.tokens;
   return showModalBottomSheet<void>(
     context: context,
+    isScrollControlled: true,
     backgroundColor: Colors.transparent,
     barrierColor: t.scrim,
     showDragHandle: false,
@@ -179,126 +176,99 @@ class _ActionSheetState extends State<_ActionSheet> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final bottom = MediaQuery.paddingOf(context).bottom;
-
-    Widget group(List<Widget> children) => ClipRRect(
-      borderRadius: BorderRadius.circular(30),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: ColoredBox(
-          color: t.glassStrong,
-          child: Column(mainAxisSize: MainAxisSize.min, children: children),
-        ),
-      ),
-    );
-
-    Widget divider() => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Container(height: WoundTokens.hairline, color: t.separator),
-    );
-
-    Widget button(String label, VoidCallback? onPressed, {bool red = false}) => Pressable(
-      onPressed: onPressed,
-      borderRadius: BorderRadius.zero,
-      pressedColor: t.fill,
-      child: Opacity(
-        opacity: onPressed == null ? 0.38 : 1,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 58),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: WoundText.body.copyWith(
-              fontSize: 19,
-              fontWeight: FontWeight.w600,
-              color: red ? t.destructive : t.tint,
-            ),
-          ),
-        ),
-      ),
-    );
-
     final needsConfirm = widget.confirmLabel != null;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(10, 0, 10, bottom + 2),
-      child: Semantics(
-        scopesRoute: true,
-        namesRoute: true,
-        label: widget.title,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            group([
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
-                child: Column(
-                  children: [
-                    Text(
-                      widget.title,
-                      textAlign: TextAlign.center,
-                      style: WoundText.subhead.copyWith(color: t.label, fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      widget.message,
-                      textAlign: TextAlign.center,
-                      style: WoundText.footnote.copyWith(color: t.secondaryLabel),
-                    ),
-                  ],
-                ),
-              ),
-              if (needsConfirm) ...[
-                divider(),
-                Semantics(
-                  checked: _confirmed,
-                  child: Pressable(
-                    onPressed: () => setState(() => _confirmed = !_confirmed),
-                    borderRadius: BorderRadius.zero,
-                    pressedColor: t.fill,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                      child: Row(
-                        children: [
-                          Icon(
-                            _confirmed ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
-                            color: _confirmed ? t.destructive : t.secondaryLabel,
-                            size: 22,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(widget.confirmLabel!, style: WoundText.subhead.copyWith(color: t.label)),
+
+    return Semantics(
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: widget.title,
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(WoundRadii.sheet)),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          child: ColoredBox(
+            color: t.glassStrong,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SheetHeader(title: widget.title),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(20, 0, 20, bottom + 22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          widget.message,
+                          style: WoundText.body.copyWith(fontSize: 15, height: 1.55, color: t.mutedLabel),
+                        ),
+                        if (needsConfirm) ...[
+                          const SizedBox(height: 10),
+                          Semantics(
+                            checked: _confirmed,
+                            child: Pressable(
+                              onPressed: () => setState(() => _confirmed = !_confirmed),
+                              borderRadius: BorderRadius.circular(WoundRadii.field),
+                              pressedColor: t.fill,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      _confirmed ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                                      color: _confirmed ? t.destructive : t.secondaryLabel,
+                                      size: 22,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        widget.confirmLabel!,
+                                        style: WoundText.subhead.copyWith(color: t.label),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
                         ],
-                      ),
+                        for (final a in widget.actions) ...[
+                          const SizedBox(height: 10),
+                          WoundButton(
+                            label: a.label,
+                            block: true,
+                            variant: a.destructive ? ButtonVariant.destructive : ButtonVariant.filled,
+                            onPressed: a.destructive && needsConfirm && !_confirmed
+                                ? null
+                                : () {
+                                    Navigator.of(context).pop();
+                                    a.onPressed();
+                                  },
+                          ),
+                        ],
+                        const SizedBox(height: 10),
+                        WoundButton(
+                          label: widget.cancelLabel,
+                          block: true,
+                          variant: ButtonVariant.gray,
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-              ],
-              for (final a in widget.actions) ...[
-                divider(),
-                button(
-                  a.label,
-                  a.destructive && needsConfirm && !_confirmed
-                      ? null
-                      : () {
-                          Navigator.of(context).pop();
-                          a.onPressed();
-                        },
-                  red: a.destructive,
-                ),
-              ],
-            ]),
-            const SizedBox(height: 8),
-            group([button(widget.cancelLabel, () => Navigator.of(context).pop())]),
-          ],
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-/// Leading "close" button for sheets: a small round fill button with an × (`.gbtn` on fill).
+/// The close button of a sheet: a 44 px light-glass circle with an × (`.ico`).
 class SheetCloseButton extends StatelessWidget {
   const SheetCloseButton({super.key, this.label = 'Cancel', this.back = false, this.onPressed});
 
@@ -318,7 +288,11 @@ class SheetCloseButton extends StatelessWidget {
       child: Container(
         width: 44,
         height: 44,
-        decoration: BoxDecoration(color: t.fill, shape: BoxShape.circle),
+        decoration: BoxDecoration(
+          color: t.glass,
+          shape: BoxShape.circle,
+          border: Border.all(color: t.cardRim),
+        ),
         child: Icon(back ? WoundIcons.chevronLeft : WoundIcons.close, size: 18, color: t.label),
       ),
     );

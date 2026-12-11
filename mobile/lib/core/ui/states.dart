@@ -7,7 +7,8 @@ import 'surfaces.dart';
 
 enum StateTone { accent, neutral, attention }
 
-/// A centred state card (`.card.state`): icon square, headline, one calm sentence, optional action.
+/// A centred state card (§6 "Empty state"): a 52 px circle icon on blue tint, a title (17), one calm sentence (14),
+/// an optional tint button.
 /// Use the named constructors for the standard empty, error and offline states (hard rule 10).
 class StateCard extends StatelessWidget {
   const StateCard({
@@ -74,12 +75,12 @@ class StateCard extends StatelessWidget {
     final t = context.tokens;
     final (bg, fg) = switch (tone) {
       StateTone.accent => (t.tintFill, t.tint),
-      StateTone.neutral => (flat ? t.cell : t.fill, t.secondaryLabel),
+      StateTone.neutral => (t.tintFill, t.tint),
       StateTone.attention => (t.warningFill, t.warning),
     };
     return SurfaceCard(
-      color: flat ? t.fill : null,
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 32),
+      color: flat ? t.cell : null,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 28),
       child: Semantics(
         container: true,
         liveRegion: tone == StateTone.attention,
@@ -88,20 +89,28 @@ class StateCard extends StatelessWidget {
           children: [
             ExcludeSemantics(
               child: Container(
-                width: 60,
-                height: 60,
-                decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(WoundRadii.s)),
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
                 child: Icon(icon, color: fg),
               ),
             ),
-            const SizedBox(height: 10),
-            Text(title, textAlign: TextAlign.center, style: WoundText.headline.copyWith(color: t.label)),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: WoundText.headline.copyWith(fontSize: 17, fontWeight: FontWeight.w700, color: t.label),
+            ),
             if (body != null) ...[
-              const SizedBox(height: 10),
-              Text(body!, textAlign: TextAlign.center, style: WoundText.subhead.copyWith(color: t.secondaryLabel)),
+              const SizedBox(height: 6),
+              Text(
+                body!,
+                textAlign: TextAlign.center,
+                style: WoundText.subhead.copyWith(fontSize: 14, color: t.secondaryLabel),
+              ),
             ],
             if (actionLabel != null && onAction != null) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: 14),
               WoundButton(label: actionLabel!, onPressed: onAction, variant: actionVariant, size: ButtonSize.medium),
             ],
           ],

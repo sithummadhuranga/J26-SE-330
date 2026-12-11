@@ -5,13 +5,14 @@ import 'icons.dart';
 import 'pressable.dart';
 
 BoxDecoration _cellDecoration(WoundTokens t, {List<BoxShadow>? shadow, Color? color}) => BoxDecoration(
-  color: color ?? t.cell,
+  color: color ?? t.card,
   borderRadius: BorderRadius.circular(WoundRadii.m),
   boxShadow: shadow ?? t.cardShadow,
-  border: t.cellBorder.a == 0 ? null : Border.all(color: t.cellBorder),
+  border: Border.all(color: color == null ? t.cardRim : t.cellBorder),
 );
 
-/// A solid content card (`.card`): radius 14, 18 px padding, a hairline-weight shadow. Never glass.
+/// A glass content card (`.card`): white 66 % with a white rim, radius 24, 18 px padding, a soft blue drop shadow.
+/// It sits on the still page background, so it is translucent without a live blur (see [GlassSurface]).
 class SurfaceCard extends StatelessWidget {
   const SurfaceCard({
     super.key,
@@ -28,10 +29,10 @@ class SurfaceCard extends StatelessWidget {
   final VoidCallback? onPressed;
   final String? semanticLabel;
 
-  /// The Home "New assessment" card, which sits over the band, has a slightly deeper shadow.
+  /// A deeper shadow, for a card that floats over others.
   final bool raised;
 
-  /// Override the cell colour (inside sheets the prototype uses the fill colour, with no shadow).
+  /// A solid colour instead of glass, with no shadow (inside sheets, or the ink wound-area card).
   final Color? color;
 
   @override
@@ -61,7 +62,7 @@ enum RowInset {
   final double left;
 }
 
-/// A grouped list (`.group`): rows on one card, separated by 0.5 px hairlines.
+/// A grouped list: rows on one glass card, separated by 1 px dividers (`.hr`).
 class GroupedList extends StatelessWidget {
   const GroupedList({super.key, required this.children, this.inset = RowInset.plain, this.color});
 
@@ -78,7 +79,7 @@ class GroupedList extends StatelessWidget {
         rows.add(
           Padding(
             padding: EdgeInsets.only(left: inset.left, right: 16),
-            child: Container(height: WoundTokens.hairline, color: t.separator),
+            child: Container(height: 1, color: t.separator),
           ),
         );
       }
@@ -145,7 +146,10 @@ class ListRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(title, style: titleStyle ?? WoundText.body.copyWith(color: t.label, fontWeight: FontWeight.w600)),
+                  Text(
+                    title,
+                    style: titleStyle ?? WoundText.body.copyWith(color: t.label, fontWeight: FontWeight.w600),
+                  ),
                   if (subtitle != null) ...[
                     const SizedBox(height: 2),
                     Text(subtitle!, style: WoundText.subhead.copyWith(color: t.secondaryLabel)),
@@ -235,8 +239,8 @@ class SectionFooter extends StatelessWidget {
 
 enum NoticeTone { info, attention, neutral }
 
-/// An inline notice (`.notice`). Notices stay inline; there are no routine pop-ups (hard rule 7).
-/// Every notice has an icon and text as well as colour (hard rule 4).
+/// An inline notice (`.note`): light glass with a clinical-blue icon, or the orange glass warning (`.nw`).
+/// Notices stay inline; there are no routine pop-ups. Every notice has an icon and words as well as colour (rule 15).
 class InlineNotice extends StatelessWidget {
   const InlineNotice({super.key, required this.text, this.tone = NoticeTone.info, this.icon});
 
@@ -247,22 +251,28 @@ class InlineNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final (bg, fg, defaultIcon) = switch (tone) {
-      NoticeTone.info => (t.infoFill, t.info, WoundIcons.info),
-      NoticeTone.attention => (t.warningFill, t.warning, WoundIcons.warn),
-      NoticeTone.neutral => (t.fill, t.secondaryLabel, WoundIcons.info),
+    final (bg, rim, fg, ink, defaultIcon) = switch (tone) {
+      NoticeTone.info => (t.notice, t.noticeRim, t.tint, t.mutedLabel, WoundIcons.info),
+      NoticeTone.attention => (t.warningNotice, t.warningNoticeRim, t.warning, t.warning, WoundIcons.warn),
+      NoticeTone.neutral => (t.notice, t.noticeRim, t.secondaryLabel, t.mutedLabel, WoundIcons.info),
     };
     return Semantics(
       container: true,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(WoundRadii.s)),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(WoundRadii.notice),
+          border: Border.all(color: rim),
+        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Icon(icon ?? defaultIcon, size: 18, color: fg),
             const SizedBox(width: 10),
-            Expanded(child: Text(text, style: WoundText.subhead.copyWith(color: t.label))),
+            Expanded(
+              child: Text(text, style: WoundText.notice.copyWith(color: ink)),
+            ),
           ],
         ),
       ),
@@ -288,7 +298,123 @@ class InlineNote extends StatelessWidget {
         children: [
           Icon(icon, size: 18, color: t.secondaryLabel),
           const SizedBox(width: 10),
-          Expanded(child: Text(text, style: WoundText.subhead.copyWith(color: t.label))),
+          Expanded(
+            child: Text(text, style: WoundText.subhead.copyWith(color: t.label)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A key–value row (`.kv`): the label in secondary text on the left, the value SemiBold on the right, at least
+/// 44 tall. Put several in a [SurfaceCard] with [KvDivider]s between them.
+class KvRow extends StatelessWidget {
+  const KvRow({super.key, required this.label, required this.value});
+
+  final String label;
+
+  /// Usually a [Text] or a [StatusBadge].
+  final Widget value;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(label, style: WoundText.subhead.copyWith(color: t.secondaryLabel)),
+          ),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: DefaultTextStyle.merge(
+                textAlign: TextAlign.right,
+                style: WoundText.subhead.copyWith(color: t.label, fontWeight: FontWeight.w600),
+                child: value,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The 1 px divider between [KvRow]s (`.hr`).
+class KvDivider extends StatelessWidget {
+  const KvDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 2), color: context.tokens.separator);
+}
+
+/// A tappable record on a glass card (§6 "Assessment card"): a thumbnail on the left, a bold title, a secondary
+/// line, a status below, and a value on the right with its caption (the wound area).
+class RecordCard extends StatelessWidget {
+  const RecordCard({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    this.leading,
+    this.status,
+    this.value,
+    this.valueCaption,
+    this.onPressed,
+    this.semanticLabel,
+  });
+
+  /// A 60 px thumbnail on grey (`WoundThumbnail`), or an avatar.
+  final Widget? leading;
+  final String title;
+  final String subtitle;
+  final Widget? status;
+  final String? value;
+  final String? valueCaption;
+  final VoidCallback? onPressed;
+  final String? semanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return SurfaceCard(
+      onPressed: onPressed,
+      semanticLabel: semanticLabel,
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          if (leading != null) ...[leading!, const SizedBox(width: 14)],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: WoundText.subhead.copyWith(fontSize: 15, fontWeight: FontWeight.w700, color: t.label),
+                ),
+                const SizedBox(height: 2),
+                Text(subtitle, style: WoundText.footnote.copyWith(color: t.secondaryLabel)),
+                if (status != null) ...[const SizedBox(height: 8), status!],
+              ],
+            ),
+          ),
+          if (value != null) ...[
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(value!, style: WoundText.areaChip.copyWith(color: t.label)),
+                if (valueCaption != null)
+                  Text(valueCaption!, style: WoundText.caption.copyWith(color: t.secondaryLabel)),
+              ],
+            ),
+          ],
         ],
       ),
     );

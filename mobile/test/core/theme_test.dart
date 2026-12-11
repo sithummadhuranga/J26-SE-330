@@ -41,6 +41,64 @@ void main() {
     });
   }
 
+  group('blue glass', () {
+    for (final MapEntry(key: name, value: t) in {
+      'light': WoundTokens.light,
+      'light high contrast': WoundTokens.lightHighContrast,
+    }.entries) {
+      // The page under a card at its brightest-blue point: the strongest colour spot on the ground.
+      final grounds = [t.groupedBackground, for (final s in t.backdrop) Color.alphaBlend(s.color, t.groupedBackground)];
+
+      test('$name: text on a glass card keeps its contrast over every colour spot', () {
+        for (final g in grounds) {
+          final card = Color.alphaBlend(t.card, g);
+          expect(_contrast(t.label, card), greaterThanOrEqualTo(7), reason: 'label on card over $g');
+          for (final c in [t.secondaryLabel, t.mutedLabel, t.tint, t.success, t.warning, t.destructive, t.error]) {
+            expect(_contrast(c, card), greaterThanOrEqualTo(4.5), reason: '$c on card over $g');
+          }
+          final notice = Color.alphaBlend(t.notice, g);
+          expect(_contrast(t.mutedLabel, notice), greaterThanOrEqualTo(4.5), reason: 'notice text over $g');
+          final warning = Color.alphaBlend(t.warningNotice, g);
+          expect(_contrast(t.warning, warning), greaterThanOrEqualTo(4.5), reason: 'warning notice over $g');
+        }
+      });
+
+      test('$name: text written straight on the page keeps 4.5:1 over every colour spot (rule 16)', () {
+        for (final g in grounds) {
+          for (final c in [t.secondaryLabel, t.tint, t.mutedLabel]) {
+            expect(_contrast(c, g), greaterThanOrEqualTo(4.5), reason: '$c on page $g');
+          }
+        }
+      });
+
+      test('$name: text on ink, tint, dusty blue, badges and the dock reaches 4.5:1', () {
+        expect(_contrast(t.onPrimary, t.primary), greaterThanOrEqualTo(4.5));
+        expect(_contrast(t.onTintFill, t.tintFill), greaterThanOrEqualTo(4.5));
+        expect(_contrast(t.onBrand, t.brand), greaterThanOrEqualTo(4.5));
+        expect(_contrast(t.neutral, t.neutralFill), greaterThanOrEqualTo(4.5));
+        expect(_contrast(t.success, t.successFill), greaterThanOrEqualTo(4.5));
+        expect(_contrast(t.warning, t.warningFill), greaterThanOrEqualTo(4.5));
+        expect(_contrast(t.destructive, t.destructiveFill), greaterThanOrEqualTo(4.5));
+        expect(_contrast(t.onDestructive, t.destructive), greaterThanOrEqualTo(4.5));
+        // Unselected tab icons are not text: 3:1 against the dark glass over the page.
+        expect(_contrast(t.onDock, Color.alphaBlend(t.dock, t.groupedBackground)), greaterThanOrEqualTo(3));
+      });
+    }
+
+    test('increased contrast makes every glass surface opaque and drops the colour spots', () {
+      final t = WoundTokens.lightHighContrast;
+      for (final c in [t.card, t.notice, t.warningNotice, t.glass, t.glassStrong, t.bar, t.dock]) {
+        expect(c.a, 1, reason: '$c');
+      }
+      expect(t.backdrop, isEmpty);
+    });
+
+    test('the main button is ink and links are clinical blue', () {
+      expect(WoundTokens.light.primary, const Color(0xFF111827));
+      expect(WoundTokens.light.tint, const Color(0xFF2F5E9E));
+    });
+  });
+
   test('white glyphs on category tiles and avatars reach 4.5:1', () {
     for (final c in WoundTokens.avatars) {
       expect(_contrast(Colors.white, c), greaterThanOrEqualTo(4.5), reason: '$c');
@@ -64,6 +122,8 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: theme,
+          // Switching themes animates by default; read the new theme, not one part-way through the change.
+          themeAnimationDuration: Duration.zero,
           home: Builder(
             builder: (context) {
               seen = context.tokens;

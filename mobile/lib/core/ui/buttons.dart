@@ -4,11 +4,12 @@ import '../theme.dart';
 import 'glass.dart';
 import 'pressable.dart';
 
-/// Button styles from the prototype: `filled` (primary), `tinted`, `gray` (secondary), `plain` (text only),
-/// and `destructive` (red, for destructive actions only, hard rule 5).
+/// Button styles (§6): `filled` is the ink primary (`.pri`), `tinted` the blue tint (`.tint`), `gray` the light-glass
+/// outline (`.out`), `plain` the clinical-blue ghost (`.gh`), and `destructive` red, only inside a confirmation
+/// sheet (rules 14 and 18).
 enum ButtonVariant { filled, tinted, gray, plain, destructive }
 
-/// `.btn` (52 px, 17 pt) or `.btn-m` (44 px, 15 pt).
+/// `.btn` (54 px, 16) or `.btn.sm` (42 px, 14).
 enum ButtonSize { large, medium }
 
 class WoundButton extends StatelessWidget {
@@ -36,29 +37,35 @@ class WoundButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final (bg, fg) = switch (variant) {
-      ButtonVariant.filled => (t.tint, t.onTint),
-      ButtonVariant.tinted => (t.tintFill, t.tint),
-      ButtonVariant.gray => (t.fill, t.label),
-      ButtonVariant.plain => (Colors.transparent, t.tint),
-      ButtonVariant.destructive => (t.destructive, t.onDestructive),
+    final (bg, fg, border) = switch (variant) {
+      ButtonVariant.filled => (t.primary, t.onPrimary, null),
+      ButtonVariant.tinted => (t.tintFill, t.onTintFill, null),
+      ButtonVariant.gray => (t.glass, t.label, t.outline),
+      ButtonVariant.plain => (Colors.transparent, t.tint, null),
+      ButtonVariant.destructive => (t.destructive, t.onDestructive, null),
     };
     final large = size == ButtonSize.large;
-    final style = (large ? WoundText.headline : WoundText.subhead.copyWith(fontWeight: FontWeight.w600)).copyWith(
-      color: fg,
-    );
+    final style = (large ? WoundText.headline : WoundText.headline.copyWith(fontSize: 14)).copyWith(color: fg);
     final enabled = onPressed != null;
+    // A ghost button is 44 tall (§6); the others 54, or 42 when small.
+    final height = variant == ButtonVariant.plain ? 44.0 : (large ? 54.0 : 42.0);
 
     final body = Container(
-      constraints: BoxConstraints(minHeight: large ? 52 : 44, minWidth: 44),
-      padding: EdgeInsets.symmetric(horizontal: large ? 22 : 16, vertical: large ? 12 : 10),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(WoundRadii.pill)),
+      constraints: BoxConstraints(minHeight: height, minWidth: 44),
+      padding: EdgeInsets.symmetric(horizontal: variant == ButtonVariant.plain ? 12 : (large ? 22 : 16), vertical: 8),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(WoundRadii.pill),
+        border: border == null ? null : Border.all(color: border),
+      ),
       child: Row(
         mainAxisSize: block ? MainAxisSize.max : MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (icon != null) ...[Icon(icon, size: 18, color: fg), const SizedBox(width: 8)],
-          Flexible(child: Text(label, style: style, textAlign: TextAlign.center)),
+          Flexible(
+            child: Text(label, style: style, textAlign: TextAlign.center),
+          ),
         ],
       ),
     );
@@ -67,13 +74,13 @@ class WoundButton extends StatelessWidget {
       onPressed: onPressed,
       semanticLabel: semanticLabel,
       borderRadius: BorderRadius.circular(WoundRadii.pill),
-      // `.btn:disabled`: 38 % opacity.
-      child: Opacity(opacity: enabled ? 1 : 0.38, child: body),
+      // Disabled: 40 % opacity (§6).
+      child: Opacity(opacity: enabled ? 1 : 0.4, child: body),
     );
   }
 }
 
-/// A 44 px round icon button. On glass for the floating nav (`.gbtn.glass`), or on a plain fill inside sheets.
+/// A 44 px round icon button (`.ico`): light glass with a white rim (back, close), or a solid circle.
 class RoundIconButton extends StatelessWidget {
   const RoundIconButton({
     super.key,
@@ -107,7 +114,7 @@ class RoundIconButton extends StatelessWidget {
       semanticLabel: semanticLabel,
       borderRadius: BorderRadius.circular(22),
       child: glass
-          ? GlassSurface(child: glyph)
+          ? GlassSurface(shadow: false, child: glyph)
           : DecoratedBox(
               decoration: BoxDecoration(color: background ?? t.fill, shape: BoxShape.circle),
               child: glyph,
