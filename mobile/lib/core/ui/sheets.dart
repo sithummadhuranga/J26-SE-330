@@ -112,10 +112,13 @@ class SheetFooter extends StatelessWidget {
 /// One button in an action sheet.
 @immutable
 class SheetAction {
-  const SheetAction({required this.label, required this.onPressed, this.destructive = false});
+  const SheetAction({required this.label, required this.onPressed, this.destructive = false, this.key});
 
   final String label;
   final VoidCallback onPressed;
+
+  /// A key for the button, so tests and tools can find it.
+  final Key? key;
 
   /// Red text. Only for actions that delete or remove something (hard rule 5).
   final bool destructive;
@@ -131,6 +134,7 @@ Future<void> showWoundActionSheet({
   required List<SheetAction> actions,
   String? confirmLabel,
   String cancelLabel = 'Cancel',
+  Key? messageKey,
 }) {
   final t = context.tokens;
   return showModalBottomSheet<void>(
@@ -146,6 +150,7 @@ Future<void> showWoundActionSheet({
       actions: actions,
       confirmLabel: confirmLabel,
       cancelLabel: cancelLabel,
+      messageKey: messageKey,
     ),
   );
 }
@@ -157,6 +162,7 @@ class _ActionSheet extends StatefulWidget {
     required this.actions,
     required this.confirmLabel,
     required this.cancelLabel,
+    this.messageKey,
   });
 
   final String title;
@@ -164,6 +170,7 @@ class _ActionSheet extends StatefulWidget {
   final List<SheetAction> actions;
   final String? confirmLabel;
   final String cancelLabel;
+  final Key? messageKey;
 
   @override
   State<_ActionSheet> createState() => _ActionSheetState();
@@ -202,6 +209,7 @@ class _ActionSheetState extends State<_ActionSheet> {
                       children: [
                         Text(
                           widget.message,
+                          key: widget.messageKey,
                           style: WoundText.body.copyWith(fontSize: 15, height: 1.55, color: t.mutedLabel),
                         ),
                         if (needsConfirm) ...[
@@ -237,6 +245,7 @@ class _ActionSheetState extends State<_ActionSheet> {
                         for (final a in widget.actions) ...[
                           const SizedBox(height: 10),
                           WoundButton(
+                            key: a.key,
                             label: a.label,
                             block: true,
                             variant: a.destructive ? ButtonVariant.destructive : ButtonVariant.filled,

@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
 import '../../app/connection.dart';
-import '../../core/theme.dart';
-import '../../core/widgets.dart';
+import '../../core/ui/ui.dart' hide SyncStatus;
+import '../../core/widgets.dart' show InitialsAvatar, formatTime;
 import '../account/account_screen.dart';
 import '../sync/data/app_database.dart';
 import '../sync/data/queue_repository.dart';
@@ -23,22 +23,48 @@ class ProfileScreen extends StatelessWidget {
     _ => role,
   };
 
-  Future<void> _info(BuildContext context, String title, String body) => showDialog<void>(
+  /// Privacy and About open as a sheet (rule 18 keeps centred dialogs for alerts only).
+  Future<void> _info(BuildContext context, String title, String body) => showWoundSheet<void>(
     context: context,
-    builder: (context) => AlertDialog(
-      backgroundColor: WoundColors.surface,
-      title: Text(title),
-      content: Text(body, style: const TextStyle(height: 1.5)),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
-    ),
+    large: false,
+    builder: (context) {
+      final t = context.tokens;
+      return SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SheetHeader(
+                title: title,
+                trailing: const SheetCloseButton(label: 'Close'),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(body, style: WoundText.body.copyWith(fontSize: 15, height: 1.55, color: t.mutedLabel)),
+                    const SizedBox(height: 18),
+                    OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
   );
 
   @override
   Widget build(BuildContext context) => SafeArea(
+    bottom: false,
     child: Column(
       children: [
         // Who is signed in stays at the top, and the settings below it scroll.
-        Padding(padding: const EdgeInsets.fromLTRB(20, 22, 20, 12), child: _identity()),
+        Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 12), child: _identity()),
         Expanded(child: _settings(context)),
       ],
     ),
@@ -47,39 +73,45 @@ class ProfileScreen extends StatelessWidget {
   Widget _identity() => FutureBuilder<AuthLocalData?>(
     future: services.cachedClinician(),
     builder: (context, snap) {
+      final t = context.tokens;
       final who = snap.data;
       return Row(
         children: [
-          Container(
-            width: 54,
-            height: 54,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [WoundColors.accentSoft, Colors.white]),
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: WoundShadows.card,
-            ),
-            child: Text(
-              InitialsAvatar.initialsOf(who?.username ?? '?'),
-              style: const TextStyle(color: WoundColors.accentDark, fontWeight: FontWeight.w800, fontSize: 18),
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('PROFILE', style: WoundText.eyebrow.copyWith(fontSize: 12.5, color: t.tint)),
+                  const SizedBox(height: 6),
+                  Text(
+                    who?.username ?? 'Not signed in',
+                    key: const Key('profileName'),
+                    style: WoundText.largeTitle.copyWith(fontSize: 30, color: t.label),
+                  ),
+                  if (who != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '${roleLabel(who.role)} · Facility ${who.facilityId}',
+                      style: WoundText.subhead.copyWith(fontSize: 15, color: t.secondaryLabel),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  who?.username ?? 'Not signed in',
-                  key: const Key('profileName'),
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  who == null ? '' : '${roleLabel(who.role)} · Facility ${who.facilityId}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
+          const SizedBox(width: 12),
+          ExcludeSemantics(
+            child: Container(
+              width: 58,
+              height: 58,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: t.primary, shape: BoxShape.circle),
+              child: Text(
+                InitialsAvatar.initialsOf(who?.username ?? '?'),
+                style: WoundText.heroTitle.copyWith(fontSize: 20, color: t.onPrimary),
+              ),
             ),
           ),
         ],
@@ -87,13 +119,14 @@ class ProfileScreen extends StatelessWidget {
     },
   );
 
-  Widget _settings(BuildContext context) => ListView(
-    padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-    children: [
-      const SectionTitle('Settings'),
-      WoundCard(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-        child: Column(
+  Widget _settings(BuildContext context) {
+    final t = context.tokens;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+      children: [
+        const SectionLabel('Settings'),
+        GroupedList(
+          inset: RowInset.tile,
           children: [
             _SettingRow(
               key: const Key('account'),
@@ -106,7 +139,6 @@ class ProfileScreen extends StatelessWidget {
                 ),
               ),
             ),
-            const Divider(),
             ValueListenableBuilder<SyncStatus>(
               valueListenable: services.scheduler.status,
               builder: (context, status, _) => StreamBuilder<QueueCounts>(
@@ -114,13 +146,17 @@ class ProfileScreen extends StatelessWidget {
                 builder: (context, counts) {
                   final waiting = counts.data?.waitingToSend ?? 0;
                   return _SettingRow(
-                    icon: Icons.storage_rounded,
+                    icon: Icons.sync_rounded,
                     label: 'Data synchronization',
                     sub:
                         '${syncSummary(status)}${waiting > 0 ? ' · $waiting waiting on this phone' : ''}'
                         '${status.lastRunAt == null ? '' : ' · checked ${formatTime(status.lastRunAt!)}'}',
                     trailing: status.running
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        ? SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: t.tint),
+                          )
                         : connectionOf(status) == Connection.signInNeeded
                         ? TextButton(
                             key: const Key('signInAgain'),
@@ -136,7 +172,6 @@ class ProfileScreen extends StatelessWidget {
                 },
               ),
             ),
-            const Divider(),
             _SettingRow(
               icon: Icons.shield_outlined,
               label: 'Privacy',
@@ -148,7 +183,6 @@ class ProfileScreen extends StatelessWidget {
                     'encrypted on the phone until the server confirms them.',
               ),
             ),
-            const Divider(),
             _SettingRow(
               icon: Icons.info_outline_rounded,
               label: 'About',
@@ -162,56 +196,55 @@ class ProfileScreen extends StatelessWidget {
             ),
           ],
         ),
-      ),
-      const SizedBox(height: 22),
-      OutlinedButton.icon(
-        key: const Key('signOut'),
-        onPressed: () async {
-          if (!await _confirmSignOut(context, services)) return;
-          await services.signOut();
-          onSignedOut();
-        },
-        icon: const Icon(Icons.logout_rounded, size: 18),
-        label: const Text('Sign out'),
-      ),
-    ],
-  );
+        const SizedBox(height: 18),
+        OutlinedButton.icon(
+          key: const Key('signOut'),
+          onPressed: () async {
+            if (!await _confirmSignOut(context, services)) return;
+            await services.signOut();
+            onSignedOut();
+          },
+          icon: const Icon(Icons.logout_rounded, size: 18),
+          label: const Text('Sign out'),
+        ),
+      ],
+    );
+  }
 }
 
-/// Warns the clinician before signing out if some assessments haven't synced yet.
-/// Returns true if the sign-out should go ahead.
+/// Asks before signing out (rule 18). With assessments not yet synced it says so and offers to sync first; otherwise
+/// it says what signing out means. Returns true if the sign-out should go ahead.
 Future<bool> _confirmSignOut(BuildContext context, AppServices services) async {
   final waiting = (await services.queue.counts()).waitingToSend;
-  if (waiting == 0 || !context.mounted) return true;
-  final choice = await showDialog<String>(
+  if (!context.mounted) return false;
+  String? choice;
+  if (waiting == 0) {
+    await showWoundActionSheet(
+      context: context,
+      title: 'Sign out of this phone?',
+      message: 'You\'ll need to sign in again to sync. Assessments saved on this phone stay here.',
+      actions: [SheetAction(key: const Key('signOutConfirm'), label: 'Sign out', onPressed: () => choice = 'signOut')],
+    );
+    return choice == 'signOut';
+  }
+  await showWoundActionSheet(
     context: context,
-    builder: (dialog) => AlertDialog(
-      title: const Text('Not synced yet'),
-      content: Text(
+    title: 'Not synced yet',
+    messageKey: const Key('signOutWaiting'),
+    message:
         '$waiting ${waiting == 1 ? 'assessment has' : 'assessments have'} not reached the server yet. '
         '${waiting == 1 ? 'It stays' : 'They stay'} saved on this phone and ${waiting == 1 ? 'is' : 'are'} sent after '
         'the next sign-in.',
-        key: const Key('signOutWaiting'),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(dialog).pop('cancel'), child: const Text('Cancel')),
-        TextButton(
-          key: const Key('signOutSyncFirst'),
-          onPressed: () => Navigator.of(dialog).pop('sync'),
-          child: const Text('Sync now'),
-        ),
-        TextButton(
-          key: const Key('signOutAnyway'),
-          onPressed: () => Navigator.of(dialog).pop('signOut'),
-          child: const Text('Sign out anyway'),
-        ),
-      ],
-    ),
+    actions: [
+      SheetAction(key: const Key('signOutSyncFirst'), label: 'Sync now', onPressed: () => choice = 'sync'),
+      SheetAction(key: const Key('signOutAnyway'), label: 'Sign out anyway', onPressed: () => choice = 'signOut'),
+    ],
   );
   if (choice == 'sync') await services.scheduler.syncNow();
   return choice == 'signOut';
 }
 
+/// One settings row: a blue icon tile, the name, an optional line under it, and a chevron or an action.
 class _SettingRow extends StatelessWidget {
   const _SettingRow({super.key, required this.icon, required this.label, this.sub, this.trailing, this.onTap});
 
@@ -222,32 +255,51 @@ class _SettingRow extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        children: [
-          Icon(icon, size: 20, color: WoundColors.textSecondary),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
               children: [
-                Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                if (sub != null) ...[
-                  const SizedBox(height: 2),
-                  Text(sub!, key: Key('setting-$label'), style: Theme.of(context).textTheme.bodySmall),
-                ],
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(color: t.tintFill, borderRadius: BorderRadius.circular(11)),
+                  child: Icon(icon, size: 19, color: t.tint),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: WoundText.subhead.copyWith(fontSize: 15, fontWeight: FontWeight.w600, color: t.label),
+                      ),
+                      if (sub != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          sub!,
+                          key: Key('setting-$label'),
+                          style: WoundText.footnote.copyWith(color: t.secondaryLabel),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                trailing ??
+                    (onTap == null ? const SizedBox.shrink() : Icon(WoundIcons.chevronRight, color: t.secondaryLabel)),
               ],
             ),
           ),
-          trailing ??
-              (onTap == null
-                  ? const SizedBox.shrink()
-                  : const Icon(Icons.chevron_right_rounded, color: WoundColors.textTertiary)),
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

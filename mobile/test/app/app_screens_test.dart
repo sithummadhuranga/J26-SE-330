@@ -252,6 +252,23 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('signing out with nothing waiting still asks first, and Cancel keeps the session', (tester) async {
+    await open(tester);
+    await tapAndSettle(tester, find.byKey(const Key('tab-Profile')));
+
+    await tapAndSettle(tester, find.byKey(const Key('signOut')));
+    expect(find.text('Sign out of this phone?'), findsOneWidget);
+    await tapAndSettle(tester, find.text('Cancel'));
+    expect(await services.auth.hasSession(), isTrue);
+    expect(signedOut, 0);
+
+    await tapAndSettle(tester, find.byKey(const Key('signOut')));
+    await tapAndSettle(tester, find.byKey(const Key('signOutConfirm')));
+    expect(await services.auth.hasSession(), isFalse);
+    expect(signedOut, 1);
+    await close(tester);
+  });
+
   testWidgets('signing out with assessments still waiting asks first', (tester) async {
     await open(tester);
     gateway.reachable = false;

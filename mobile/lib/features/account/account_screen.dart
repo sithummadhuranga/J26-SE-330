@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
-import '../../core/theme.dart';
-import '../../core/widgets.dart';
+import '../../core/ui/ui.dart' hide SyncStatus;
+import '../../core/widgets.dart' show formatDate, formatTime;
 import '../profile/profile_screen.dart';
 import '../sync/api/sync_api.dart';
 import 'account_api.dart';
@@ -51,8 +51,7 @@ class _AccountScreenState extends State<AccountScreen> {
     }
   }
 
-  void _toast(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
+  void _toast(String text) => showWoundToast(context, text, aboveDock: false);
 
   /// The server has ended this phone's session, so sign out here too and tell the clinician why.
   /// Saved assessments stay in the queue and sync after the next sign-in.
@@ -63,7 +62,6 @@ class _AccountScreenState extends State<AccountScreen> {
       context: context,
       barrierDismissible: false,
       builder: (dialog) => AlertDialog(
-        backgroundColor: WoundColors.surface,
         title: const Text('Signed out'),
         content: Text('$why Assessments saved on this phone are kept and sync once you sign in.'),
         actions: [
@@ -77,8 +75,9 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Future<void> _rename() async {
-    final saved = await showDialog<MyProfile>(
+    final saved = await showWoundSheet<MyProfile>(
       context: context,
+      large: false,
       builder: (_) => _EditNameDialog(api: _api, current: _profile!.fullName),
     );
     if (saved == null || !mounted) return;
@@ -87,8 +86,9 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Future<void> _changePassword() async {
-    final changed = await showDialog<bool>(
+    final changed = await showWoundSheet<bool>(
       context: context,
+      large: false,
       builder: (_) => _ChangePasswordDialog(api: _api),
     );
     if (changed == true) await _signedOutBecause('Your password was changed, so every session ended, this one too.');
@@ -144,20 +144,19 @@ class _AccountScreenState extends State<AccountScreen> {
     }
   }
 
-  Future<bool> _confirm(String title, String body, String action) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-          backgroundColor: WoundColors.surface,
-          title: Text(title),
-          content: Text(body),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
-            FilledButton(key: const Key('confirm'), onPressed: () => Navigator.pop(dialog, true), child: Text(action)),
-          ],
-        ),
-      ) ??
-      false;
+  /// Ending sessions confirms in a sheet that says what happens, with the action in red (rules 14 and 18).
+  Future<bool> _confirm(String title, String body, String action) async {
+    var confirmed = false;
+    await showWoundActionSheet(
+      context: context,
+      title: title,
+      message: body,
+      actions: [
+        SheetAction(key: const Key('confirm'), label: action, destructive: true, onPressed: () => confirmed = true),
+      ],
+    );
+    return confirmed;
+  }
 
   String _sessionName(MySession s) => switch (s) {
     MySession(deviceId: final id?) when id == _thisDevice => 'This phone',
@@ -166,108 +165,135 @@ class _AccountScreenState extends State<AccountScreen> {
   };
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Account')),
-    body: switch ((_profile, _error)) {
-      (null, null) => const Center(child: CircularProgressIndicator()),
-      (null, final error?) => _LoadError(message: accountMessage(error), onRetry: _load),
-      (final profile?, _) => RefreshIndicator(
-        onRefresh: _load,
-        child: AbsorbPointer(
-          absorbing: _busy,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
-            children: [
-              const SectionTitle('Profile'),
-              WoundCard(
-                child: Column(
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: const GlassAppBar(title: 'Account'),
+      body: WoundBackdrop(
+        child: BelowGlassAppBar(
+          child: switch ((_profile, _error)) {
+            (null, null) => Center(child: CircularProgressIndicator(color: t.tint)),
+            (null, final error?) => _LoadError(message: accountMessage(error), onRetry: _load),
+            (final profile?, _) => RefreshIndicator(
+              onRefresh: _load,
+              child: AbsorbPointer(
+                absorbing: _busy,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
                   children: [
-                    KeyValueRow('Full name', Text(profile.fullName, key: const Key('fullName'), style: _value)),
-                    KeyValueRow('Username', Text(profile.username, style: _value)),
-                    KeyValueRow('Role', Text(ProfileScreen.roleLabel(profile.role), style: _value)),
-                    KeyValueRow('Facility', Text(profile.facilityId, style: _value)),
-                    KeyValueRow(
-                      'Two-step sign-in',
-                      WoundBadge(
-                        profile.mfaEnabled ? 'On' : 'Off',
-                        tone: profile.mfaEnabled ? BadgeTone.success : BadgeTone.neutral,
+                    const SectionLabel('Profile'),
+                    SurfaceCard(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+                      child: Column(
+                        children: [
+                          KvRow(
+                            label: 'Full name',
+                            value: Text(profile.fullName, key: const Key('fullName')),
+                          ),
+                          const KvDivider(),
+                          KvRow(
+                            label: 'Username',
+                            value: Text(profile.username, style: WoundText.mono.copyWith(color: t.label)),
+                          ),
+                          const KvDivider(),
+                          KvRow(label: 'Role', value: Text(ProfileScreen.roleLabel(profile.role))),
+                          const KvDivider(),
+                          KvRow(label: 'Facility', value: Text(profile.facilityId)),
+                          const KvDivider(),
+                          KvRow(
+                            label: 'Two-step sign-in',
+                            value: StatusBadge(
+                              profile.mfaEnabled ? 'On' : 'Off',
+                              tone: profile.mfaEnabled ? StatusTone.success : StatusTone.neutral,
+                              icon: profile.mfaEnabled ? Icons.verified_user_outlined : Icons.remove_moderator_outlined,
+                            ),
+                          ),
+                          if (profile.lastSignInAt != null) ...[
+                            const KvDivider(),
+                            KvRow(
+                              label: 'Last sign-in',
+                              value: Text('${formatDate(profile.lastSignInAt!)}, ${formatTime(profile.lastSignInAt!)}'),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                    if (profile.lastSignInAt != null)
-                      KeyValueRow(
-                        'Last sign-in',
-                        Text(
-                          '${formatDate(profile.lastSignInAt!)}, ${formatTime(profile.lastSignInAt!)}',
-                          style: _value,
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            key: const Key('editName'),
+                            onPressed: _rename,
+                            child: const Text('Edit name'),
+                          ),
                         ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton(
+                            key: const Key('changePassword'),
+                            onPressed: _changePassword,
+                            child: const Text('Change password'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 22),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Row(
+                        children: [
+                          const Expanded(child: SectionLabel('Your sessions')),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              '${_sessions!.length} active',
+                              style: WoundText.footnote.copyWith(fontSize: 12.5, color: t.secondaryLabel),
+                            ),
+                          ),
+                        ],
                       ),
+                    ),
+                    GroupedList(
+                      inset: RowInset.tile,
+                      children: [
+                        for (final s in _sessions!)
+                          _SessionRow(
+                            key: Key('session-${s.sessionId}'),
+                            name: _sessionName(s),
+                            icon: s.client == 'admin-dashboard' ? Icons.computer_rounded : Icons.smartphone_rounded,
+                            detail:
+                                'Signed in ${formatDate(s.signedInAt)} · last used ${formatDate(s.lastUsedAt)}, '
+                                '${formatTime(s.lastUsedAt)}',
+                            onEnd: () => _end(s),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      key: const Key('signOutEverywhere'),
+                      style: OutlinedButton.styleFrom(foregroundColor: t.destructive),
+                      onPressed: _endAll,
+                      icon: const Icon(Icons.logout_rounded, size: 18),
+                      label: const Text('Sign out everywhere'),
+                    ),
+                    const SizedBox(height: 16),
+                    const InlineNotice(
+                      text:
+                          'Changing your password or signing out everywhere ends every session, including this one. '
+                          'Assessments saved on this phone are kept and sync after you sign in again.',
+                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      key: const Key('editName'),
-                      onPressed: _rename,
-                      child: const Text('Edit name'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton(
-                      key: const Key('changePassword'),
-                      onPressed: _changePassword,
-                      child: const Text('Change password'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 26),
-              SectionTitle('Your sessions', trailing: Text('${_sessions!.length} active', style: _hint)),
-              WoundCard(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                child: Column(
-                  children: [
-                    for (final (i, s) in _sessions!.indexed) ...[
-                      if (i > 0) const Divider(),
-                      _SessionRow(
-                        key: Key('session-${s.sessionId}'),
-                        name: _sessionName(s),
-                        icon: s.client == 'admin-dashboard' ? Icons.computer_rounded : Icons.smartphone_rounded,
-                        detail:
-                            'Signed in ${formatDate(s.signedInAt)} · last used ${formatDate(s.lastUsedAt)}, '
-                            '${formatTime(s.lastUsedAt)}',
-                        onEnd: () => _end(s),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                key: const Key('signOutEverywhere'),
-                onPressed: _endAll,
-                icon: const Icon(Icons.logout_rounded, size: 18),
-                label: const Text('Sign out everywhere'),
-              ),
-              const SizedBox(height: 16),
-              const NoticeStrip(
-                'Changing your password or signing out everywhere ends every session, including this one. '
-                'Assessments saved on this phone are kept and sync after you sign in again.',
-                icon: Icons.info_outline_rounded,
-              ),
-            ],
-          ),
+            ),
+          },
         ),
       ),
-    },
-  );
-
-  static const _value = TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600);
-  static const _hint = TextStyle(fontSize: 12, color: WoundColors.textTertiary);
+    );
+  }
 }
 
 class _SessionRow extends StatelessWidget {
@@ -279,26 +305,41 @@ class _SessionRow extends StatelessWidget {
   final VoidCallback onEnd;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 10),
-    child: Row(
-      children: [
-        Icon(icon, size: 20, color: WoundColors.textSecondary),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-              const SizedBox(height: 2),
-              Text(detail, style: Theme.of(context).textTheme.bodySmall),
-            ],
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(color: t.tintFill, borderRadius: BorderRadius.circular(11)),
+            child: Icon(icon, size: 19, color: t.tint),
           ),
-        ),
-        TextButton(onPressed: onEnd, child: const Text('End')),
-      ],
-    ),
-  );
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  style: WoundText.subhead.copyWith(fontSize: 15, fontWeight: FontWeight.w600, color: t.label),
+                ),
+                const SizedBox(height: 2),
+                Text(detail, style: WoundText.footnote.copyWith(color: t.secondaryLabel)),
+              ],
+            ),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: t.destructive),
+            onPressed: onEnd,
+            child: const Text('End'),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _LoadError extends StatelessWidget {
@@ -310,12 +351,12 @@ class _LoadError extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Center(
     child: Padding(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          EmptyState(icon: Icons.cloud_off_rounded, title: 'Couldn\'t load your account', message: message),
-          const SizedBox(height: 12),
+          StateCard.offline(title: 'Couldn\'t load your account', body: message),
+          const SizedBox(height: 14),
           FilledButton(key: const Key('retry'), onPressed: onRetry, child: const Text('Try again')),
         ],
       ),
@@ -371,20 +412,22 @@ class _EditNameDialogState extends State<_EditNameDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    backgroundColor: WoundColors.surface,
-    title: const Text('Edit name'),
-    content: TextField(
-      key: const Key('nameField'),
-      controller: _name,
-      autofocus: true,
-      textCapitalization: TextCapitalization.words,
-      decoration: InputDecoration(labelText: 'Full name', errorText: _error),
-      onSubmitted: (_) => _save(),
-    ),
+  Widget build(BuildContext context) => _SheetForm(
+    title: 'Edit name',
+    fields: [
+      TextField(
+        key: const Key('nameField'),
+        controller: _name,
+        autofocus: true,
+        textCapitalization: TextCapitalization.words,
+        decoration: InputDecoration(labelText: 'Full name', errorText: _error),
+        onSubmitted: (_) => _save(),
+      ),
+    ],
     actions: [
-      TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
       FilledButton(key: const Key('saveName'), onPressed: _busy ? null : _save, child: const Text('Save')),
+      const SizedBox(height: 10),
+      OutlinedButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
     ],
   );
 }
@@ -456,27 +499,59 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
   );
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    backgroundColor: WoundColors.surface,
-    title: const Text('Change password'),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _field('Current password', _current, _currentError, const Key('currentPassword')),
-          _field('New password', _next, _nextError, const Key('newPassword')),
-          _field('Confirm new password', _confirm, _confirmError, const Key('confirmPassword')),
-          Text(
-            'At least $minPasswordLength characters. You\'ll be signed out everywhere and sign in again '
-            'with the new password.',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
+  Widget build(BuildContext context) => _SheetForm(
+    title: 'Change password',
+    fields: [
+      _field('Current password', _current, _currentError, const Key('currentPassword')),
+      _field('New password', _next, _nextError, const Key('newPassword')),
+      _field('Confirm new password', _confirm, _confirmError, const Key('confirmPassword')),
+      Text(
+        'At least $minPasswordLength characters. You\'ll be signed out everywhere and sign in again '
+        'with the new password.',
+        style: WoundText.footnote.copyWith(color: context.tokens.secondaryLabel),
+      ),
+    ],
+    actions: [
+      FilledButton(key: const Key('savePassword'), onPressed: _busy ? null : _save, child: const Text('Change')),
+      const SizedBox(height: 10),
+      OutlinedButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+    ],
+  );
+}
+
+/// A form in a sheet: the header with a close button, the fields, then the buttons stacked full width. It moves up
+/// with the keyboard.
+class _SheetForm extends StatelessWidget {
+  const _SheetForm({required this.title, required this.fields, required this.actions});
+
+  final String title;
+  final List<Widget> fields;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SheetHeader(
+              title: title,
+              trailing: const SheetCloseButton(label: 'Cancel'),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 6, 20, 22),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [...fields, const SizedBox(height: 18), ...actions],
+              ),
+            ),
+          ],
+        ),
       ),
     ),
-    actions: [
-      TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
-      FilledButton(key: const Key('savePassword'), onPressed: _busy ? null : _save, child: const Text('Change')),
-    ],
   );
 }
