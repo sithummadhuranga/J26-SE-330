@@ -26,6 +26,10 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _tab = 0;
 
+  /// The nurse closed the offline note. It stays closed until the phone is back online, then shows again the next time
+  /// it goes offline. The signed-out note cannot be closed: nothing syncs until they sign in.
+  bool _offlineDismissed = false;
+
   void _goTo(int tab) => setState(() => _tab = tab);
 
   void _newAssessment() => Navigator.of(
@@ -50,12 +54,16 @@ class _AppShellState extends State<AppShell> {
           valueListenable: s.scheduler.status,
           builder: (context, status, _) {
             final connection = connectionOf(status);
-            final banner = _OfflineBanner.textFor(connection) != null;
+            if (connection == Connection.connected || connection == Connection.signInNeeded) _offlineDismissed = false;
+            // Home already says Offline in its connection pill, so the note is only for the other tabs.
+            final hidden = connection == Connection.offline && (_offlineDismissed || _tab == 0);
+            final banner = !hidden && _OfflineBanner.textFor(connection) != null;
             return Column(
               children: [
                 _OfflineBanner(
-                  connection: connection,
+                  connection: hidden ? Connection.unknown : connection,
                   onTap: connection == Connection.signInNeeded ? () => SignInScreen.again(context, s) : null,
+                  onDismiss: connection == Connection.offline ? () => setState(() => _offlineDismissed = true) : null,
                 ),
                 // The notice already sits below the status bar, so the page underneath shouldn't add that padding again.
                 Expanded(
@@ -75,45 +83,86 @@ class _AppShellState extends State<AppShell> {
   }
 }
 
-/// The orange glass notice (`.note.nw`) while the phone is offline or signed out of sync. Signed out, a tap opens
-/// sign-in.
+/// A slim glass strip at the top while the phone is offline or signed out of sync: an orange icon, one short line,
+/// and (offline only) a close button. Signed out, a tap opens sign-in. Colour is never the only signal (rule 15).
 class _OfflineBanner extends StatelessWidget {
-  const _OfflineBanner({required this.connection, this.onTap});
+  const _OfflineBanner({required this.connection, this.onTap, this.onDismiss});
 
   final Connection connection;
   final VoidCallback? onTap;
+  final VoidCallback? onDismiss;
 
   static String? textFor(Connection c) => switch (c) {
-    Connection.offline => 'Offline — capture still works; saved assessments sync when you are back online',
+    Connection.offline => 'Offline — capture still works; assessments sync later',
     Connection.signInNeeded => 'Signed out of sync — your saved assessments are safe. Tap to sign in again',
     _ => null,
   };
 
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     final text = textFor(connection);
-    final notice = text == null
-        ? null
-        : InlineNotice(
-            tone: NoticeTone.attention,
-            icon: connection == Connection.offline ? Icons.wifi_off_rounded : WoundIcons.personAlert,
-            text: text,
-          );
+    Widget? strip;
+    if (text != null) {
+      final line = Text(
+        text,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: WoundText.notice.copyWith(fontSize: 13, height: 1.35, fontWeight: FontWeight.w600, color: t.mutedLabel),
+      );
+      strip = OuterShadow(
+        shadows: t.cardShadow,
+        borderRadius: BorderRadius.circular(WoundRadii.notice),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: EdgeInsets.fromLTRB(14, 4, onDismiss == null ? 14 : 2, 4),
+          decoration: BoxDecoration(
+            color: t.card,
+            borderRadius: BorderRadius.circular(WoundRadii.notice),
+            border: Border.all(color: t.warningNoticeRim),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(color: t.warningFill, shape: BoxShape.circle),
+                child: Icon(
+                  connection == Connection.offline ? Icons.wifi_off_rounded : WoundIcons.personAlert,
+                  size: 16,
+                  color: t.warning,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: line),
+              if (onTap != null) Icon(WoundIcons.chevronRight, color: t.secondaryLabel),
+              if (onDismiss != null)
+                IconButton(
+                  key: const Key('dismissOffline'),
+                  tooltip: 'Dismiss offline notice',
+                  onPressed: onDismiss,
+                  icon: Icon(WoundIcons.close, size: 20, color: t.secondaryLabel),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
     return AnimatedSize(
       duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : WoundMotion.short,
-      child: notice == null
+      child: strip == null
           ? const SizedBox(width: double.infinity)
           : Padding(
               key: const Key('offlineBanner'),
-              padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + 8, 16, 4),
+              padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + 6, 16, 2),
               child: onTap == null
-                  ? notice
+                  ? Semantics(container: true, liveRegion: true, child: strip)
                   : Pressable(
                       onPressed: onTap,
                       semanticLabel: text,
                       excludeChildSemantics: true,
                       borderRadius: BorderRadius.circular(WoundRadii.notice),
-                      child: notice,
+                      child: strip,
                     ),
             ),
     );

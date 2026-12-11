@@ -160,6 +160,33 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('offline: no strip on Home (its pill says it), a strip on the other tabs that can be closed until the next time', (
+    tester,
+  ) async {
+    await open(tester);
+    gateway.reachable = false;
+    unawaited(services.scheduler.syncNow());
+    await settle(tester);
+    expect(find.text('Offline'), findsOneWidget, reason: 'the Home pill');
+    expect(find.byKey(const Key('offlineBanner')), findsNothing, reason: 'not repeated on Home');
+
+    await tapAndSettle(tester, find.byKey(const Key('tab-Patients')));
+    expect(find.byKey(const Key('offlineBanner')), findsOneWidget);
+    await tapAndSettle(tester, find.byKey(const Key('dismissOffline')));
+    expect(find.byKey(const Key('offlineBanner')), findsNothing);
+    await tapAndSettle(tester, find.byKey(const Key('tab-History')));
+    expect(find.byKey(const Key('offlineBanner')), findsNothing, reason: 'closed until the phone is back online');
+
+    gateway.reachable = true;
+    unawaited(services.scheduler.syncNow());
+    await settle(tester);
+    gateway.reachable = false;
+    unawaited(services.scheduler.syncNow());
+    await settle(tester);
+    expect(find.byKey(const Key('offlineBanner')), findsOneWidget, reason: 'offline again: shown again');
+    await close(tester);
+  });
+
   testWidgets('without a session, Profile and the banner say to sign in again', (tester) async {
     await open(tester, signIn: false);
     await tapAndSettle(tester, find.byKey(const Key('tab-Profile')));

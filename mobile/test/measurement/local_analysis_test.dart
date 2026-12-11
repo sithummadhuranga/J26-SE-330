@@ -85,10 +85,10 @@ void main() {
 
     testWidgets('the area says it was not measured and why, the rest is shown', (tester) async {
       await show(tester);
-      expect(find.text('Wound area'), findsOneWidget);
+      expect(find.text('WOUND AREA'), findsOneWidget);
       expect(find.text('Not measured'), findsOneWidget);
       expect(find.textContaining('needs the sticker'), findsOneWidget);
-      expect(find.text('Color distribution'), findsOneWidget);
+      expect(find.text('COLOR DISTRIBUTION'), findsOneWidget);
       expect(find.text('60.0%'), findsOneWidget);
       expect(find.textContaining('Skin tone'), findsOneWidget);
       expect(find.textContaining('III'), findsOneWidget);
