@@ -27,19 +27,82 @@ class LayoutTest(unittest.TestCase):
 
     def test_every_layout_keeps_its_markers_off_the_wound_at_the_chosen_gap(self):
         for name, make in RL.LAYOUTS.items():
-            for m in make(self.R):
+            for m in RL.markers_of(make(self.R)):
                 self.assertAlmostEqual(self.inner_gap(m), RL.GAP_MM, places=9, msg=name)
 
     def test_single_markers_sit_on_one_side_and_the_two_sided_layouts_on_both(self):
-        self.assertEqual([m.side for m in RL.LAYOUTS["sticker50"](self.R)], [50.0])
-        self.assertEqual([m.side for m in RL.LAYOUTS["single20"](self.R)], [20.0])
-        pair = RL.LAYOUTS["pair12"](self.R)
+        self.assertEqual([m.side for m in RL.markers_of(RL.LAYOUTS["sticker50"](self.R))], [50.0])
+        self.assertEqual([m.side for m in RL.markers_of(RL.LAYOUTS["single20"](self.R))], [20.0])
+        pair = RL.markers_of(RL.LAYOUTS["pair12"](self.R))
         self.assertEqual(sorted(np.sign([m.centre[0] for m in pair])), [-1, 1])
-        strips = RL.LAYOUTS["strips12"](self.R)
+        strips = RL.markers_of(RL.LAYOUTS["strips12"](self.R))
         self.assertEqual(len(strips), 4)
         for side in (-1, 1):
             ys = sorted(m.centre[1] for m in strips if np.sign(m.centre[0]) == side)
             self.assertAlmostEqual(ys[1] - ys[0], RL.STRIP_SPACING_MM)
+
+
+class PieceTest(unittest.TestCase):
+    R = 11.28
+
+    def test_a_layout_is_made_of_rigid_pieces_one_per_printed_item(self):
+        self.assertEqual([len(p) for p in RL.LAYOUTS["sticker50"](self.R)], [1])
+        self.assertEqual([len(p) for p in RL.LAYOUTS["pair12"](self.R)], [1, 1])
+        self.assertEqual([len(p) for p in RL.LAYOUTS["strips12"](self.R)], [2, 2])
+        for piece in RL.LAYOUTS["strips12"](self.R):                    # a strip is the two markers on one side
+            self.assertEqual(len({np.sign(m.centre[0]) for m in piece}), 1)
+
+    def test_a_piece_in_its_own_frame_is_centred_and_keeps_its_printed_shape(self):
+        piece = RL.LAYOUTS["strips12"](self.R)[1]
+        local = RL.piece_corners_local(piece)
+        world = np.concatenate([m.corners() for m in piece])
+        self.assertTrue(np.allclose(local.mean(axis=0), 0.0))
+        self.assertTrue(np.allclose(local, world - world.mean(axis=0)))
+
+    def test_kabsch_recovers_a_known_rotation_and_shift(self):
+        src = np.random.default_rng(2).uniform(-20, 20, (8, 2))
+        th, t = 0.7, np.array([31.0, -12.0])
+        rot = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
+        got_th, got_t = RL.kabsch_2d(src, src @ rot.T + t)
+        self.assertAlmostEqual(got_th, th, places=12)
+        self.assertTrue(np.allclose(got_t, t, atol=1e-12))
+
+    def test_the_jacobian_matches_finite_differences(self):
+        rng = np.random.default_rng(3)
+        locals_ = [rng.uniform(-15, 15, (8, 2)), rng.uniform(-15, 15, (8, 2))]
+        h = RL.camera_homography(25.0, 40.0, 10.0)
+        params = np.r_[(h / h[2, 2]).ravel()[:8], 0.3, 40.0, -5.0]
+        jac = RL._jacobian(params, locals_)
+        num = np.zeros_like(jac)
+        for k in range(len(params)):
+            step = 1e-6 * max(1.0, abs(params[k]))
+            up, down = params.copy(), params.copy()
+            up[k] += step
+            down[k] -= step
+            num[:, k] = (RL._predict(up, locals_) - RL._predict(down, locals_)).ravel() / (2 * step)
+        self.assertTrue(np.allclose(jac, num, rtol=1e-5, atol=1e-6))
+
+    def test_free_fit_without_noise_recovers_the_area_whatever_the_true_placement(self):
+        outline = RL.wound_outline(400.0)
+        for name in ("pair12", "strips12", "sticker50"):
+            pieces = RL.LAYOUTS[name](RL.radius_for_area(400.0))
+            h = RL.camera_homography(40.0, 123.0, 10.0)
+            observed = [RL.apply(h, np.concatenate([m.corners() for m in p])) for p in pieces]
+            fit = RL.fit_pieces([RL.piece_corners_local(p) for p in pieces], observed)
+            self.assertTrue(fit.converged, name)
+            got = RL.measured_area_mm2(fit.h, RL.apply(h, outline))
+            self.assertAlmostEqual(got / RL.polygon_area(outline), 1.0, places=9, msg=name)
+
+    def test_the_free_fit_never_reprojects_worse_than_the_dlt_it_starts_from(self):
+        rng = np.random.default_rng(4)
+        pieces = RL.LAYOUTS["strips12"](RL.radius_for_area(400.0))
+        h = RL.camera_homography(30.0, 10.0, 10.0)
+        world = np.concatenate([m.corners() for p in pieces for m in p])
+        found = RL.apply(h, world) + rng.normal(0, 1.3, world.shape)
+        dlt = RL.fit_homography(world, found)
+        rms_dlt = np.sqrt(np.mean(np.sum((RL.apply(dlt, world) - found) ** 2, axis=1)))
+        fit = RL.fit_pieces([world], [found])                      # one rigid piece: same model as the DLT
+        self.assertLessEqual(fit.rms_px, rms_dlt + 1e-12)
 
 
 class CameraTest(unittest.TestCase):
@@ -68,7 +131,7 @@ class AreaTest(unittest.TestCase):
     def test_without_corner_noise_every_layout_measures_the_area_exactly_even_at_40_degrees(self):
         outline = RL.wound_outline(400.0)
         for name, make in RL.LAYOUTS.items():
-            markers = make(RL.radius_for_area(400.0))
+            markers = RL.markers_of(make(RL.radius_for_area(400.0)))
             H = RL.camera_homography(40.0, 33.0, 10.0)
             corners_mm = np.concatenate([m.corners() for m in markers])
             fit = RL.fit_homography(corners_mm, RL.apply(H, corners_mm))

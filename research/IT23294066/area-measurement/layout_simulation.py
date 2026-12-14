@@ -35,7 +35,7 @@ def corner_sigma(side_mm, sigma_px, scaled):
 
 def errors_pct(layout, area_mm2, tilt_deg, sigma, scaled, trials, rng):
     """Signed relative area error (%) of `trials` simulated photos of one layout."""
-    markers = RL.LAYOUTS[layout](RL.radius_for_area(area_mm2))
+    markers = RL.markers_of(RL.LAYOUTS[layout](RL.radius_for_area(area_mm2)))
     corners_mm = np.concatenate([m.corners() for m in markers])
     noise = np.repeat([corner_sigma(m.side, sigma, scaled) for m in markers], 4)[:, None]
     outline = RL.wound_outline(area_mm2)
