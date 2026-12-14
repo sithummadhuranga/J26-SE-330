@@ -85,6 +85,16 @@ def paired_bootstrap_diff(a, b, seed=0, n=5000):
     return float(d.mean()), float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))
 
 
+def check_phone_head(model):
+    """Refuse to score with YOLO26's end-to-end head. The phone model is exported without it (Ultralytics' default
+    nms=None) and runs NMS in Dart, so the Python scores must come from the same head. Predicting without `nms` selects
+    it (checked on yolo26n-seg with Ultralytics 8.4.176: end2end False, while nms=False switches it on)."""
+    head = getattr(getattr(model, "predictor", None), "model", None)
+    if getattr(head, "end2end", False) is True:
+        raise RuntimeError("the model predicted with its end-to-end head, which the phone does not run; "
+                           "predict without nms= so that the NMS head is used")
+
+
 def collect(model, paths, device, imgsz, chunk=50):
     """Per image: ground truth mask and every predicted instance with its confidence (lowest useful threshold)."""
     out = []
@@ -95,6 +105,7 @@ def collect(model, paths, device, imgsz, chunk=50):
         results = model.predict([p["image"] for p in part], imgsz=imgsz, conf=0.01, retina_masks=True,
                                 device=device, verbose=False)
         assert len(results) == len(part), f"asked for {len(part)} predictions, got {len(results)}"
+        check_phone_head(model)
         for p, r in zip(part, results):
             gt = cv2.imread(p["mask"], cv2.IMREAD_GRAYSCALE) > THRESHOLD
             if r.masks is None:

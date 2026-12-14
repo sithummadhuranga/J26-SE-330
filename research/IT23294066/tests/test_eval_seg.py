@@ -197,6 +197,20 @@ class CollectTest(unittest.TestCase):
         with self.assertRaises(AssertionError):
             E.collect(model, self.make_dir(5), "cpu", 640)
 
+    def test_predicts_with_the_head_the_phone_runs(self):
+        # YOLO26 has an end-to-end head that skips NMS; the phone model is exported without it (Ultralytics default
+        # nms=None) and runs NMS in Dart. Scoring must use the same head, so nms is never passed and a run that ends up
+        # on the end-to-end head is refused.
+        paths = self.make_dir(3)
+        model = mock.Mock()
+        model.predict.side_effect = lambda imgs, **kw: [fake_result(np.stack([square(40, 40, 5, 5, 10)]), [0.9]) for _ in imgs]
+        model.predictor.model.end2end = False
+        E.collect(model, paths, "cpu", 640)
+        self.assertNotIn("nms", model.predict.call_args.kwargs)
+        model.predictor.model.end2end = True
+        with self.assertRaises(RuntimeError):
+            E.collect(model, paths, "cpu", 640)
+
     def test_a_model_that_finds_nothing_is_refused(self):
         model = mock.Mock()
         model.predict.side_effect = lambda imgs, **kw: [fake_result() for _ in imgs]

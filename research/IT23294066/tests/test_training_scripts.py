@@ -130,15 +130,17 @@ class SubmissionTest(unittest.TestCase):
             text = run(MS, ["make_submission.py", "--weights", "w.pt", "--images", self.images, "--out", out, "--conf", "0.25", *extra])
         return out, text
 
-    def test_one_png_per_photo_with_the_photos_own_size_and_values_0_and_1(self):
+    def test_one_png_per_photo_with_the_photos_own_size_and_values_0_and_255(self):
+        # The live leaderboard scored 0/1 masks as Dice 0.009 and the same masks as 0/255 as 0.6744 (2026-11-01).
         out, text = self.go()
         self.assertEqual(sorted(os.listdir(out)), ["100001.png", "100002.png", "100003.png"])
         for i, (h, w) in self.shapes.items():
             m = cv2.imread(os.path.join(out, i + ".png"), cv2.IMREAD_UNCHANGED)
             self.assertEqual(m.shape, (h, w))
             self.assertEqual(m.dtype, np.uint8)
-            self.assertTrue(set(np.unique(m)) <= {0, 1})
-        self.assertEqual(int(cv2.imread(os.path.join(out, "100001.png"), 0).sum()), 100 * 100)
+            self.assertTrue(set(np.unique(m)) <= {0, 255})
+        m = cv2.imread(os.path.join(out, "100001.png"), cv2.IMREAD_UNCHANGED)
+        self.assertEqual(int((m == 255).sum()), 100 * 100)
         self.assertEqual(int(cv2.imread(os.path.join(out, "100003.png"), 0).sum()), 0)
         self.assertIn("3 masks written", text)
         self.assertIn("images with no detection: 1", text)
@@ -154,6 +156,18 @@ class SubmissionTest(unittest.TestCase):
         self.assertTrue(os.path.exists(z))
         with zipfile.ZipFile(z) as zf:
             self.assertEqual(sorted(zf.namelist()), ["100001.png", "100002.png", "100003.png"])
+
+    def test_the_end_to_end_head_is_refused_because_the_phone_does_not_run_it(self):
+        fake = self.fake
+
+        class EndToEnd(fake):
+            def predict(inner, paths, **kw):
+                assert "nms" not in kw
+                inner.predictor = types.SimpleNamespace(model=types.SimpleNamespace(end2end=True))
+                return super().predict(paths, **kw)
+        self.fake = EndToEnd
+        with self.assertRaises(RuntimeError):
+            self.go()
 
     def test_a_wrong_number_of_predictions_stops_the_run(self):
         class Short:
