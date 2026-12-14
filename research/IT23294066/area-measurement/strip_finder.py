@@ -43,6 +43,13 @@ MIN_SIDE_SHARE = 0.006        # smallest marker side, as a share of the search i
 MAX_SIDE_SHARE = 0.2          # largest: a marker filling a fifth of the photo is far closer than any wound photo
 PAIR_TOLERANCE_MM = 4.0       # a partner must lie within this of 30 mm away on an edge axis (measured from each marker)
 LOCAL_WINDOW_SHARE = 0.03     # darkness is judged against the mean of a window about one marker wide (see _dark_mask)
+# Share of a marker's dark outline taken by its hole. Printed: 0.64. sticker_finder accepts 0.5-0.8, set for a frame about 30
+# px wide in the search picture; the 12 mm marker's frame is 5-7 px wide there, blur thins it and the hole looks larger: on
+# 600 markers in rendered development photos (seed 1) the share was 0.714-0.863, above 0.80 for 12% of them on dark skin,
+# and a 0.5-0.8 band lost markers mostly on dark skin (experiments/2026-12-15_rendered_references.md). The lower limit
+# stays 0.5 (false shapes in 60 real wound photos without a sticker reached 0.39); the upper leaves room above 0.863. A
+# stray hollow square that passes is kept out of the strips by the pairing geometry (pair_strips).
+HOLE_SHARE = (0.5, 0.92)
 
 if abs(FRAME_MM / SIDE_MM - STK.FRAME_MM / STK.SIDE_MM) > 1e-9:
     raise ImportError("the strip marker must keep the sticker's frame proportion: sticker_finder's edge fit assumes it")
@@ -112,6 +119,16 @@ def _dark_mask(gray):
     return cv2.morphologyEx(dark.astype(np.uint8) * 255, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
 
 
+def _hole_share_ok(cs, hier, i):
+    """Whether the biggest hole of outline i takes a share of its area inside HOLE_SHARE."""
+    outer = cv2.contourArea(cs[i])
+    best, k = 0.0, hier[0][i][2]
+    while k != -1:
+        best = max(best, cv2.contourArea(cs[k]))
+        k = hier[0][k][0]
+    return outer > 0 and HOLE_SHARE[0] <= best / outer <= HOLE_SHARE[1]
+
+
 def find_markers(rgb, max_dim=2400):
     """Every strip marker in an RGB photo (uint8), refined to sub-pixel corners on the full-size photo."""
     h, w = rgb.shape[:2]
@@ -127,7 +144,7 @@ def find_markers(rgb, max_dim=2400):
     for i, c in enumerate(cs):
         if hier[0][i][3] != -1 or hier[0][i][2] == -1:
             continue                                     # only outer outlines that have a hole
-        if not min_side ** 2 <= cv2.contourArea(c) <= max_side ** 2 or not STK._hole_share_ok(cs, hier, i):
+        if not min_side ** 2 <= cv2.contourArea(c) <= max_side ** 2 or not _hole_share_ok(cs, hier, i):
             continue
         q = STK._quad(c, min_side)
         if q is None:

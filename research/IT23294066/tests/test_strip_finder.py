@@ -1,80 +1,31 @@
-import math
 import unittest
 
-import cv2
 import numpy as np
 
 import common  # noqa: F401
 import reference_layouts as RL
-from area_simulation import lin_srgb, srgb_lin
+import render_plane as RP
+import sticker_finder as STK
 import strip_finder as SF
 
-PLANE_PPM = 20.0                       # drawing resolution of the skin plane (px per mm)
-PLANE_MM = (160.0, 120.0)
-CENTRE = (80.0, 60.0)
-LIGHT_SKIN, DARK_SKIN = (205, 160, 135), (75, 55, 48)   # the darker one is the colour component's skin_b stand-in
-
-
-def rot(a):
-    return np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
-
-
-def strip_world(centre_mm, angle_deg):
-    """Printed strip geometry (outline, marker quads, grey patch) placed on the plane at a centre and an angle (mm)."""
-    w, h = SF.SPEC["strip_mm"]
-    r, c = rot(math.radians(angle_deg)), np.array(centre_mm)
-    place = lambda p: (np.asarray(p, float) - (w / 2, h / 2)) @ r.T + c
-    outline = place([[0, 0], [w, 0], [w, h], [0, h]])
-    s, f = SF.SIDE_MM, SF.FRAME_MM
-    markers = []
-    for mx, my in SF.SPEC["marker_centres_mm"]:
-        outer = [[mx - s / 2, my - s / 2], [mx + s / 2, my - s / 2], [mx + s / 2, my + s / 2], [mx - s / 2, my + s / 2]]
-        inner = [[mx - s / 2 + f, my - s / 2 + f], [mx + s / 2 - f, my - s / 2 + f], [mx + s / 2 - f, my + s / 2 - f],
-                 [mx - s / 2 + f, my + s / 2 - f]]
-        markers.append((place(outer), place(inner)))
-    return outline, markers
-
-
-def render(strips, skin, tilt_deg=0.0, direction_deg=0.0, extra_dark_square=False, seed=0):
-    """Photo (4000 x 3000 RGB), the wound mask in the photo, the true wound area (mm2) and the true marker corners (px)."""
-    canvas = np.zeros((int(PLANE_MM[1] * PLANE_PPM), int(PLANE_MM[0] * PLANE_PPM), 3), np.uint8)
-    canvas[:] = skin
-    fill = lambda poly, colour: cv2.fillPoly(canvas, [np.round(np.asarray(poly) * PLANE_PPM * 16).astype(np.int32)], colour,
-                                             lineType=cv2.LINE_AA, shift=4)
-    a = np.linspace(0, 2 * math.pi, 720, endpoint=False)
-    rad = RL.radius_for_area(400.0)
-    wound = np.c_[CENTRE[0] + rad * np.cos(a), CENTRE[1] + rad * np.sin(a)]
-    fill(wound, (150, 30, 40))
-    true_corners = []
-    for centre, angle in strips:
-        outline, markers = strip_world(centre, angle)
-        fill(outline, (245, 245, 245))
-        for outer, inner in markers:
-            fill(outer, (10, 10, 10))
-            fill(inner, (245, 245, 245))
-            true_corners.append(outer)
-    if extra_dark_square:
-        fill([[20, 95], [32, 95], [32, 107], [20, 107]], (10, 10, 10))          # solid, no white inside: not a marker
-    to_canvas = np.array([[PLANE_PPM, 0, 0], [0, PLANE_PPM, 0], [0, 0, 1]])
-    cam = RL.camera_homography(tilt_deg, direction_deg, 10.0) @ np.array([[1, 0, -CENTRE[0]], [0, 1, -CENTRE[1]], [0, 0, 1]])
-    # A lens mixes light, not display values: blur and resample in linear light (as area_simulation.render), then encode.
-    lin = srgb_lin(canvas.astype(np.float32) / 255.0).astype(np.float32)
-    lin = cv2.GaussianBlur(lin, (0, 0), 0.5 * PLANE_PPM / 10.0)                           # no aliasing when shrinking
-    bg = tuple(float(v) for v in srgb_lin(np.array(skin, np.float32) / 255.0))
-    lin = cv2.warpPerspective(lin, cam @ np.linalg.inv(to_canvas), (RL.IMAGE_W, RL.IMAGE_H), flags=cv2.INTER_LINEAR,
-                              borderMode=cv2.BORDER_CONSTANT, borderValue=bg)
-    lin = cv2.GaussianBlur(lin, (0, 0), 0.8)
-    photo = lin_srgb(np.clip(lin, 0, 1)) * 255.0
-    photo = np.clip(photo + np.random.default_rng(seed).normal(0, 2.0, photo.shape), 0, 255).astype(np.uint8)
-    wound_mask = np.zeros((RL.IMAGE_H, RL.IMAGE_W), np.uint8)
-    cv2.fillPoly(wound_mask, [np.round(RL.apply(cam, wound) * 16).astype(np.int32)], 1, shift=4)
-    return photo, wound_mask.astype(bool), RL.polygon_area(wound), [RL.apply(cam, c) for c in true_corners]
+LIGHT_SKIN, DARK_SKIN = RP.SKINS["light"], RP.SKINS["dark"]
 
 
 def beside(angle_left=6.0, angle_right=-4.0):
     """Two strips placed by hand: near marker edge 7 mm from the wound edge, slightly turned."""
     x = RL.radius_for_area(400.0) + 7.0 + SF.SIDE_MM / 2
-    return [((CENTRE[0] - x, CENTRE[1] + 3.0), angle_left), ((CENTRE[0] + x, CENTRE[1] - 2.0), angle_right)]
+    return [((RP.CENTRE[0] - x, RP.CENTRE[1] + 3.0), angle_left), ((RP.CENTRE[0] + x, RP.CENTRE[1] - 2.0), angle_right)]
+
+
+def render(strips, skin, tilt_deg=0.0, direction_deg=0.0, extra_dark_square=False, seed=0):
+    """Photo, wound mask, true wound area (mm2) and true marker corners (px) of strips placed on skin."""
+    scene = RP.Scene()
+    for k, (centre, angle) in enumerate(strips):
+        RP.add_strip(scene, centre, angle, grey=k == 0)
+    if extra_dark_square:
+        scene.fill([[20, 115], [32, 115], [32, 127], [20, 127]], RP.BLACK)          # solid, no white inside: not a marker
+    p = RP.render(scene, skin, tilt_deg=tilt_deg, direction_deg=direction_deg, seed=seed)
+    return p.rgb, p.wound_mask, p.wound_area_mm2, p.marker_quads_px
 
 
 class GeometryTest(unittest.TestCase):
@@ -127,6 +78,41 @@ class FinderTest(unittest.TestCase):
     def test_one_strip_is_paired_on_its_own(self):
         photo, _, _, _ = render(beside()[:1], LIGHT_SKIN, 10.0)
         self.assertEqual(len(SF.pair_strips(SF.find_markers(photo))), 1)
+
+    def test_the_renderer_is_fair_to_the_50_mm_sticker_too(self):
+        # verify_references_rendered.py compares the two references in these photos, so the sticker's own finder must
+        # locate its sticker in them as well as the strip finder locates the strips
+        x = RL.radius_for_area(400.0) + 7.0 + 25.0
+        scene = RP.Scene()
+        RP.add_sticker(scene, (RP.CENTRE[0] + x, RP.CENTRE[1]), 8.0)
+        p = RP.render(scene, DARK_SKIN, tilt_deg=20.0, direction_deg=30.0)
+        found = STK.find_stickers(p.rgb)
+        self.assertEqual(len(found), 1)
+        true = p.marker_quads_px[0]
+        err = min(np.linalg.norm(np.roll(found[0].corners, k, 0) - true, axis=1).max() for k in range(4))
+        self.assertLess(err, 1.0)
+        self.assertLess(abs(STK.area_mm2(p.wound_mask, found[0]) / p.wound_area_mm2 - 1), 0.02)
+
+    def test_a_stray_marker_beside_the_strips_does_not_change_the_pairing(self):
+        # the wider hole-share band can let more hollow squares through; the pairing geometry (a partner exactly 30 mm along
+        # an edge axis) is what keeps a stray one out of the strips
+        photo, mask, truth, _ = render(beside(), LIGHT_SKIN, 20.0, 50.0)
+        scene = RP.Scene()
+        for k, (centre, angle) in enumerate(beside()):
+            RP.add_strip(scene, centre, angle, grey=k == 0)
+        x0, y0 = RP.CENTRE[0] - 45.0, RP.CENTRE[1] + 30.0                         # 12 mm hollow square, 20 mm off a strip
+        scene.fill([[x0, y0], [x0 + 12, y0], [x0 + 12, y0 + 12], [x0, y0 + 12]], RP.BLACK)
+        scene.fill([[x0 + 1.2, y0 + 1.2], [x0 + 10.8, y0 + 1.2], [x0 + 10.8, y0 + 10.8], [x0 + 1.2, y0 + 10.8]], RP.WHITE)
+        p = RP.render(scene, LIGHT_SKIN, tilt_deg=20.0, direction_deg=50.0)
+        markers = SF.find_markers(p.rgb)
+        self.assertEqual(len(markers), 5)
+        strips = SF.pair_strips(markers)
+        self.assertEqual(len(strips), 2)
+        self.assertLess(abs(SF.area_mm2(p.wound_mask, SF.fit_strips(strips)) / p.wound_area_mm2 - 1), 0.01)
+
+    def test_the_hole_share_band_for_small_markers_keeps_the_sticker_lower_limit(self):
+        self.assertEqual(SF.HOLE_SHARE[0], 0.5)            # false shapes in 60 real photos without a sticker: at most 0.39
+        self.assertGreater(SF.HOLE_SHARE[1], 0.863)          # the largest share of a true marker in the development photos
 
     def test_measuring_needs_at_least_one_strip(self):
         with self.assertRaises(ValueError):
