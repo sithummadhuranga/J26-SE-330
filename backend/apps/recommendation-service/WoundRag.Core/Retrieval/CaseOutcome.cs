@@ -5,7 +5,9 @@ using WoundRag.Core.Healing;
 
 namespace WoundRag.Core.Retrieval;
 
-public sealed record CaseOutcome(TrajectoryResult Trajectory, IReadOnlySet<string> Observed, IReadOnlyList<QueryOutcome> Queries, GateResult Gate)
+// Values are the recorded values the value-aware gate compared (Observations.Values).
+public sealed record CaseOutcome(TrajectoryResult Trajectory, IReadOnlySet<string> Observed, IReadOnlyList<QueryOutcome> Queries, GateResult Gate,
+    IReadOnlyDictionary<string, string>? Values = null)
 {
     public string RetrievalMode => Queries.All(q => q.Search.VectorFound) ? RetrievalModes.Hybrid : RetrievalModes.Lexical;
 

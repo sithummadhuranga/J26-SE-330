@@ -114,6 +114,13 @@
   # is also diagnosed by imaging or bone biopsy, and a patient with no probe-to-bone result
   # recorded would be withheld the bone-infection recommendations.
   "probeToBone": []
+  # Decision 89 (26 Oct 2026): two fields the offloading and prevention clauses condition on.
+  "toeDeformity":
+  - "\\btoe deformity\\b"
+  - "\\bhammertoes?\\b"
+  "previousPlantarUlcer":
+  - "\\bplantar ulcer history\\b"
+  - "\\bhealed plantar\\b"
   "healingTrajectory":
   # A clause conditioned on failed care needs the trajectory (OFF-R05a–d "treatment fails",
   # WHL-R13/R23 "has failed"). Author, 4 Oct 2026: "has not resolved" is not listed. INF-R12d
@@ -141,6 +148,48 @@
   "INF-R12c": ["infectionGrade", "pedalPulses"]
   "INF-R18": ["infectionGrade", "pedalPulses"]
   "INF-R22": ["infectionGrade", "pedalPulses", "ulcerLocation"]
+
+# Value rules for the value-aware gate (corpus r3, decision 88): the values of a required field a recommendation
+# applies to, read from its population clause. A recorded value outside them makes it not applicable; a coarse
+# site only partly inside withholds it until a precise site is recorded. Site words are WoundRag.Core's
+# ClinicalValues (plantar_forefoot and non_plantar are groups). Proposed 26 Oct 2026 from the clauses of the 20
+# chunks whose Req(d) holds ulcerLocation; the load refuses r3 until values_status is confirmed.
+#   "neuropathic"                         -> protectiveSensation absent
+#   "for which non-surgical offloading treatment fails" -> healingTrajectory stalled (PAD BPS 15 as the measure)
+#   OFF-R07a-c also name infection/ischaemia severity; with no ischaemia grade recorded they keep presence-only
+#   gating on those fields. INF-R22 ("forefoot osteomyelitis") keeps presence-only on site: a dorsal, medial or
+#   lateral ulcer may be on the forefoot, so no site can be excluded safely.
+#   PRE-R08a/c: "plantar" names a PAST ulcer ("no plantar ulcer history", "a healed plantar foot ulcer"), and
+#   PRE-R10a/b: "apex" names a hammertoe lesion, not the current ulcer; so the author excludes ulcerLocation there
+#   and they gate on previousPlantarUlcer / toeDeformity instead.
+# Author, 26 Oct 2026: confirmed, including "neuropathic" = protective sensation absent and "fails" = stalled.
+"author_exclusions":
+  "PRE-R08a": ["ulcerLocation"]
+  "PRE-R08c": ["ulcerLocation"]
+  "PRE-R10a": ["ulcerLocation"]
+  "PRE-R10b": ["ulcerLocation"]
+"values_status": "confirmed"
+"values_confirmed_on": "2026-10-26"
+"author_values":
+  "PRE-R08a": {"previousPlantarUlcer": ["no"]}
+  "PRE-R08c": {"previousPlantarUlcer": ["yes"]}
+  "PRE-R10a": {"toeDeformity": ["flexible"]}
+  "PRE-R10b": {"toeDeformity": ["flexible"]}
+  "OFF-R01a": {"ulcerLocation": ["plantar_forefoot", "plantar_midfoot"], "protectiveSensation": ["absent"]}
+  "OFF-R01b": {"ulcerLocation": ["plantar_forefoot", "plantar_midfoot"], "protectiveSensation": ["absent"]}
+  "OFF-R02": {"ulcerLocation": ["plantar_forefoot", "plantar_midfoot"], "protectiveSensation": ["absent"]}
+  "OFF-R03": {"ulcerLocation": ["plantar_forefoot", "plantar_midfoot"], "protectiveSensation": ["absent"]}
+  "OFF-R04": {"ulcerLocation": ["plantar_forefoot", "plantar_midfoot"], "protectiveSensation": ["absent"]}
+  "OFF-R05a": {"ulcerLocation": ["plantar_first_metatarsal_head", "plantar_lesser_metatarsal_heads"], "protectiveSensation": ["absent"], "healingTrajectory": ["stalled"]}
+  "OFF-R05b": {"ulcerLocation": ["plantar_first_metatarsal_head", "plantar_lesser_metatarsal_heads"], "protectiveSensation": ["absent"], "healingTrajectory": ["stalled"]}
+  "OFF-R05c": {"ulcerLocation": ["plantar_hallux", "apex_hallux"], "protectiveSensation": ["absent"], "healingTrajectory": ["stalled"]}
+  "OFF-R05d": {"ulcerLocation": ["plantar_lesser_metatarsal_heads"], "protectiveSensation": ["absent"], "healingTrajectory": ["stalled"]}
+  "OFF-R06": {"ulcerLocation": ["plantar_lesser_toes", "apex_lesser_toes"], "protectiveSensation": ["absent"], "toeDeformity": ["flexible"]}
+  "OFF-R07a": {"ulcerLocation": ["plantar_forefoot", "plantar_midfoot"], "protectiveSensation": ["absent"]}
+  "OFF-R07b": {"ulcerLocation": ["plantar_forefoot", "plantar_midfoot"], "protectiveSensation": ["absent"]}
+  "OFF-R07c": {"ulcerLocation": ["plantar_forefoot", "plantar_midfoot"], "protectiveSensation": ["absent"]}
+  "OFF-R08": {"ulcerLocation": ["plantar_hindfoot"], "protectiveSensation": ["absent"]}
+  "OFF-R09": {"ulcerLocation": ["non_plantar"]}
 
 # Polarity: PROHIBIT when the MAIN clause (the text after the variant-A clause, or the whole
 # statement when there is none) opens with one of these. Everything else is RECOMMEND.

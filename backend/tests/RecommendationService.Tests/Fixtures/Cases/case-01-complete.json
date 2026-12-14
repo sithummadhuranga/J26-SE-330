@@ -1,5 +1,5 @@
 {
-  "contractVersion": "1.0",
+  "contractVersion": "1.1",
   "caseId": "0198f2c4-7a90-7e02-8b1d-000000000001",
   "revision": 1,
   "capturedAt": "2026-10-03T09:00:00+05:30",
@@ -22,7 +22,7 @@
     }
   },
   "clinicalAssessment": {
-    "ulcerLocation": "plantar_forefoot",
+    "ulcerLocation": "plantar_first_metatarsal_head",
     "protectiveSensation": "absent",
     "pedalPulses": "present",
     "probeToBone": "absent",
@@ -30,7 +30,7 @@
     "woundBedLabels": [
       "granulation",
       "slough"
-    ]
+    ], "toeDeformity": "none", "previousPlantarUlcer": "no"
   },
   "healingHistory": [
     {

@@ -2,8 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
 import '../../app/connection.dart';
-import '../../core/theme.dart';
-import '../../core/widgets.dart';
+import '../../core/ui/ui.dart' hide SyncStatus;
 import '../assessment/assessment_detail_screen.dart';
 import '../assessment/assessment_view.dart';
 import '../assessment/new_assessment_screen.dart';
@@ -23,135 +22,229 @@ class HomeScreen extends StatelessWidget {
       ? 'Good afternoon'
       : 'Good evening';
 
+  static const _weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  static const _months = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+
+  /// The date above the greeting, such as "Thursday 10 December".
+  static String dateLine(DateTime d) => '${_weekdays[d.weekday - 1]} ${d.day} ${_months[d.month - 1]}';
+
   @override
-  Widget build(BuildContext context) => SafeArea(
-    child: Column(
-      children: [
-        // The greeting stays put, and only the cards below it scroll.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: FutureBuilder<AuthLocalData?>(
-                  future: services.cachedClinician(),
-                  builder: (context, snap) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final now = DateTime.now();
+    return SafeArea(
+      bottom: false,
+      child: RefreshIndicator(
+        onRefresh: services.scheduler.syncNow,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      Text(
-                        '${greeting(DateTime.now())}${snap.data == null ? '' : ', ${snap.data!.username}'}',
-                        key: const Key('greeting'),
-                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.4),
+                      Expanded(
+                        child: Text(
+                          dateLine(now).toUpperCase(),
+                          style: WoundText.eyebrow.copyWith(fontSize: 12.5, color: t.tint),
+                        ),
                       ),
-                      const SizedBox(height: 2),
-                      const Text(
-                        'Clinical assessment support',
-                        style: TextStyle(fontSize: 13, color: WoundColors.textSecondary),
+                      ValueListenableBuilder<SyncStatus>(
+                        valueListenable: services.scheduler.status,
+                        builder: (context, status, _) => ConnectionPill(
+                          connection: connectionOf(status),
+                          onTap: () => connectionOf(status) == Connection.signInNeeded
+                              ? SignInScreen.again(context, services)
+                              : services.scheduler.syncNow(),
+                        ),
                       ),
                     ],
                   ),
-                ),
+                  const SizedBox(height: 6),
+                  FutureBuilder<AuthLocalData?>(
+                    future: services.cachedClinician(),
+                    builder: (context, snap) => Semantics(
+                      header: true,
+                      child: Text(
+                        '${greeting(now)}${snap.data == null ? '' : ', ${snap.data!.username}'}',
+                        key: const Key('greeting'),
+                        style: WoundText.largeTitle.copyWith(color: t.label),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Clinical assessment support',
+                    style: WoundText.subhead.copyWith(fontSize: 15, color: t.secondaryLabel),
+                  ),
+                ],
               ),
-              ValueListenableBuilder<SyncStatus>(
-                valueListenable: services.scheduler.status,
-                builder: (context, status, _) => ConnectionPill(
-                  connection: connectionOf(status),
-                  onTap: () => connectionOf(status) == Connection.signInNeeded
-                      ? SignInScreen.again(context, services)
-                      : services.scheduler.syncNow(),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: services.scheduler.syncNow,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-              children: [
-                _NewAssessmentCard(
-                  onTap: () => Navigator.of(
-                    context,
-                  ).push(MaterialPageRoute<void>(builder: (_) => NewAssessmentScreen(services: services))),
-                ),
-                const SizedBox(height: 26),
-                SectionTitle(
-                  'Recent assessments',
-                  trailing: TextButton(key: const Key('viewAll'), onPressed: onViewAll, child: const Text('View all')),
-                ),
-                RecentAssessments(services: services, limit: 3),
-              ],
             ),
-          ),
+            _NewAssessmentCard(
+              onTap: () => Navigator.of(
+                context,
+              ).push(MaterialPageRoute<void>(builder: (_) => NewAssessmentScreen(services: services))),
+            ),
+            const SizedBox(height: 18),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 0, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        'Recent assessments',
+                        style: WoundText.title3.copyWith(fontSize: 18, fontWeight: FontWeight.w700, color: t.label),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('viewAll'),
+                    style: TextButton.styleFrom(minimumSize: const Size(44, 40)),
+                    onPressed: onViewAll,
+                    child: const Text('View all'),
+                  ),
+                ],
+              ),
+            ),
+            RecentAssessments(services: services, limit: 3),
+          ],
         ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
+/// The New Assessment hero (§2): dusty blue, 28 radius, an ink tile with a plus, the title in Outfit, a white
+/// round chevron. Ink text on dusty blue keeps 4.5:1.
 class _NewAssessmentCard extends StatelessWidget {
   const _NewAssessmentCard({required this.onTap});
 
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(borderRadius: BorderRadius.circular(WoundRadii.l), boxShadow: WoundShadows.accent),
-    child: Material(
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return OuterShadow(
+      shadows: t.raisedCardShadow,
       borderRadius: BorderRadius.circular(WoundRadii.l),
-      clipBehavior: Clip.antiAlias,
-      child: Ink(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [WoundColors.accent, WoundColors.accentDark],
-          ),
-        ),
+      child: Material(
+        color: t.brand,
+        borderRadius: BorderRadius.circular(WoundRadii.l),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           key: const Key('newAssessment'),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(20),
             child: Row(
               children: [
                 Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.add_rounded, color: Colors.white),
+                  width: 54,
+                  height: 54,
+                  decoration: BoxDecoration(color: t.primary, borderRadius: BorderRadius.circular(18)),
+                  child: Icon(Icons.add_rounded, size: 28, color: t.onPrimary),
                 ),
-                const SizedBox(width: 14),
-                const Expanded(
+                const SizedBox(width: 16),
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'New Assessment',
-                        style: TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.w800),
-                      ),
-                      SizedBox(height: 2),
+                      Text('New Assessment', style: WoundText.heroTitle.copyWith(color: t.onBrand)),
+                      const SizedBox(height: 2),
                       Text(
                         'Capture and analyze a wound image',
-                        style: TextStyle(color: Color(0xD9FFFFFF), fontSize: 13),
+                        style: WoundText.subhead.copyWith(color: const Color(0xFF1F2937)),
                       ),
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded, color: Colors.white),
+                const SizedBox(width: 8),
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                  child: Icon(WoundIcons.chevronRight, color: t.onBrand),
+                ),
               ],
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
+}
+
+/// Still placeholder cards while the list loads (the design's skeleton: no shimmer).
+class _LoadingCards extends StatelessWidget {
+  const _LoadingCards();
+
+  @override
+  Widget build(BuildContext context) {
+    const strong = Color(0xFFE6EAF0), soft = Color(0xFFEEF1F5);
+    Widget bar(double width, double height, Color c) => FractionallySizedBox(
+      widthFactor: width,
+      child: Container(
+        height: height,
+        decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(height / 2)),
+      ),
+    );
+    return Semantics(
+      label: 'Loading assessments',
+      excludeSemantics: true,
+      child: Column(
+        children: [
+          for (var i = 0; i < 3; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: SurfaceCard(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 60,
+                      height: 60,
+                      decoration: BoxDecoration(color: strong, borderRadius: BorderRadius.circular(14)),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          bar(0.55, 12, strong),
+                          const SizedBox(height: 8),
+                          bar(0.75, 10, soft),
+                          const SizedBox(height: 8),
+                          bar(0.3, 18, soft),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// The latest assessments, newest first. Leave [limit] null to show all of them,
@@ -188,22 +281,17 @@ class RecentAssessments extends StatelessWidget {
               ? ListView(physics: const AlwaysScrollableScrollPhysics(), padding: padding, children: [child])
               : child;
           if (!snap.hasData) {
-            return fixed(
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            );
+            return fixed(const _LoadingCards());
           }
           var views = AssessmentView.latestPerAssessment(snap.data!);
           if (patientRef != null) views = views.where((v) => v.patientRef == patientRef).toList();
           if (limit != null) views = views.take(limit!).toList();
           if (views.isEmpty) {
             return fixed(
-              EmptyState(
-                icon: Icons.photo_camera_outlined,
+              StateCard.empty(
+                icon: WoundIcons.camera,
                 title: patientRef == null ? 'No assessments yet' : 'No assessments linked yet',
-                message: patientRef == null
+                body: patientRef == null
                     ? 'Start a new assessment to capture and analyze a wound.'
                     : 'Assessments you link to this patient appear here.',
               ),

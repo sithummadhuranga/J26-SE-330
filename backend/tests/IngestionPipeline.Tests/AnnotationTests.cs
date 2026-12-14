@@ -143,6 +143,63 @@ public class AnnotationTests(ChunkFixture fixture) : IClassFixture<ChunkFixture>
     }
 
     [Fact]
+    public void A_field_the_author_excludes_does_not_gate_and_stays_mentioned()
+    {
+        var n = new ChunkAnnotation("TST-R01", null, [], ["previousPlantarUlcer", "ulcerLocation"], ["previousPlantarUlcer", "ulcerLocation"], [], [], [], "RECOMMEND", [],
+            Excluded: ["ulcerLocation"]);
+        Assert.All(Annotator.Variants, v => Assert.Equal(["previousPlantarUlcer"], Annotator.Required(n, v)));
+        Assert.Contains("ulcerLocation", Annotator.Mentioned(n, "union"));
+    }
+
+    [Fact]
+    public void Value_rules_expand_a_site_group_to_its_precise_sites()
+    {
+        var file = Confirmed(new() { ["TST-R01"] = new() { ["ulcerLocation"] = ["plantar_forefoot"], ["protectiveSensation"] = ["absent"] } });
+        var values = new Annotator(file).Values("TST-R01", ["protectiveSensation", "ulcerLocation"]);
+        Assert.Equal(["absent"], values["protectiveSensation"]);
+        Assert.Equal(["plantar_first_metatarsal_head", "plantar_forefoot_other", "plantar_hallux", "plantar_lesser_metatarsal_heads", "plantar_lesser_toes"],
+            values["ulcerLocation"]);
+        Assert.Empty(new Annotator(file).Values("TST-R02", ["ulcerLocation"]));
+    }
+
+    [Fact]
+    public void Value_rules_are_not_used_until_the_author_confirms_them()
+    {
+        var file = Confirmed(new() { ["TST-R01"] = new() { ["ulcerLocation"] = ["plantar_hallux"] } });
+        file.ValuesStatus = "proposed";
+        Assert.Throws<InvalidDataException>(() => new Annotator(file).Values("TST-R01", ["ulcerLocation"]));
+    }
+
+    [Fact]
+    public void A_value_rule_on_a_field_the_recommendation_does_not_require_is_refused()
+    {
+        var file = Confirmed(new() { ["TST-R01"] = new() { ["ulcerLocation"] = ["plantar_hallux"] } });
+        Assert.Throws<InvalidDataException>(() => new Annotator(file).Values("TST-R01", ["protectiveSensation"]));
+    }
+
+    [Theory]
+    [InlineData("ulcerLocation", "left_foot")]
+    [InlineData("toeDeformity", "bent")]
+    [InlineData("woundBedLabels", "granulation")]
+    public void A_value_rule_with_an_unknown_field_or_word_is_refused(string field, string value) =>
+        Assert.Throws<InvalidDataException>(() => new Annotator(Confirmed(new() { ["TST-R01"] = new() { [field] = [value] } })));
+
+    [Fact]
+    public void The_new_fields_are_in_the_vocabulary()
+    {
+        Assert.Contains("toeDeformity", Annotator.Vocabulary);
+        Assert.Contains("previousPlantarUlcer", Annotator.Vocabulary);
+    }
+
+    private static AnnotationFileDto Confirmed(Dictionary<string, Dictionary<string, List<string>>> values)
+    {
+        var file = AnnotationFile.Read(Path.Combine(RepoPaths.Discover().Patterns, "annotation.yaml"))!;
+        file.AuthorValues = values;
+        file.ValuesStatus = "confirmed";
+        return file;
+    }
+
+    [Fact]
     public void An_author_prerequisite_outside_the_vocabulary_is_refused()
     {
         var bad = AnnotationFile.Read(Path.Combine(RepoPaths.Discover().Patterns, "annotation.yaml"))!;

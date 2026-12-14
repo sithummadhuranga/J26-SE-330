@@ -1,4 +1,4 @@
-// Checks a request body against Member 4's contracts/rag-request.schema.json (copied next to the binary) and turns a
+// Checks a request body against Member 4's contracts/rag-request.schema.json (1.0, or the 1.1 draft; copied next to the binary) and turns a
 // valid one into a CaseInput. Formats are checked too (uuid, date-time), which JSON Schema leaves optional.
 
 using System.Text.Json;
@@ -51,6 +51,8 @@ public sealed class RequestReader(JsonSchema schema)
         var analytics = root.GetProperty("woundAnalytics");
         var clinical = root.GetProperty("clinicalAssessment");
         string Value(string field) => clinical.GetProperty(field).GetString()!;
+        // Contract 1.1's optional fields: an absent key means not_recorded (the schema allows that for these two only).
+        string Optional(string field) => clinical.TryGetProperty(field, out var v) ? v.GetString()! : GateFields.NotRecorded;
         var labels = clinical.GetProperty(GateFields.WoundBedLabels);
 
         return new CaseInput(
@@ -61,7 +63,8 @@ public sealed class RequestReader(JsonSchema schema)
             [.. root.GetProperty("healingHistory").EnumerateArray().Select(h => ToMeasurement(h.GetProperty("capturedAt"), h))],
             new ClinicalAssessment(Value(GateFields.UlcerLocation), Value(GateFields.ProtectiveSensation), Value(GateFields.PedalPulses),
                 Value(GateFields.ProbeToBone), Value(GateFields.InfectionGrade),
-                labels.ValueKind == JsonValueKind.Array ? [.. labels.EnumerateArray().Select(l => l.GetString()!)] : null));
+                labels.ValueKind == JsonValueKind.Array ? [.. labels.EnumerateArray().Select(l => l.GetString()!)] : null,
+                Optional(GateFields.ToeDeformity), Optional(GateFields.PreviousPlantarUlcer)));
     }
 
     private static Measurement ToMeasurement(JsonElement capturedAt, JsonElement withArea)

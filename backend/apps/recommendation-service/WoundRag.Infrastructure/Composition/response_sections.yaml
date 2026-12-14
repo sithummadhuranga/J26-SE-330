@@ -1,4 +1,5 @@
-# response_sections.yaml — which response section each passage goes in (decision 37, carried to r2 by decision 75).
+# response_sections.yaml — which response section each passage goes in (decision 37, carried to r2 by decision 75
+# and to r3 on 26 Oct 2026: r3 has the same IDs, types and texts as r2; only Req(d) and value rules changed).
 # Keys: every RECOMMENDATION and TABLE chunk ID of the corpus version; a TABLE_ROW goes where its
 # table goes. Values: management, contraindications, trajectory, assessmentInstructions.
 # The entries are the author's r1 placement (confirmed 5 Oct 2026), unchanged: r2 has the same IDs,
@@ -7,7 +8,7 @@
 "status": "confirmed"
 "confirmed_by": "T. H. Nimnath Nadushka (Member 3)"
 "confirmed_on": "2026-10-18"
-"corpus_version": "iwgdf-2023.r2"
+"corpus_version": "iwgdf-2023.r3"
 "sections":
   "CHA-R01": "management"
   "CHA-R02": "assessmentInstructions"

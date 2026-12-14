@@ -1,4 +1,5 @@
-// The closed query set (decision 31): queries.yaml expands to 47 strings and 59 query keys, a field that was not
+// The closed query set (decision 31): queries.yaml expands to 80 strings and 92 query keys (r3: the precise ulcer
+// sites of decision 89 added to T1), a field that was not
 // recorded adds nothing to a query, and a malformed file is refused. No PDF, no API, no guideline text.
 
 using IngestionPipeline;
@@ -12,13 +13,13 @@ public class QueryTemplateTests
     private static QueriesFileDto File_() => QueryTemplates.Read(Path.Combine(RepoPaths.Discover().Patterns, "queries.yaml"))!;
 
     [Fact]
-    public void The_file_expands_to_47_strings_and_59_keys()
+    public void The_file_expands_to_80_strings_and_92_keys()
     {
         var queries = QueryTemplates.Expand(File_());
-        Assert.Equal(59, queries.Count);
-        Assert.Equal(47, queries.Select(q => q.Text).Distinct().Count());
+        Assert.Equal(92, queries.Count);
+        Assert.Equal(80, queries.Select(q => q.Text).Distinct().Count());
         var perTemplate = queries.Where(q => q.Filter == "default").GroupBy(q => q.TemplateId).ToDictionary(g => g.Key, g => g.Count());
-        Assert.Equal(new Dictionary<string, int> { ["T1"] = 15, ["T2"] = 15, ["T3"] = 9, ["T4"] = 5, ["T5"] = 3 }, perTemplate);
+        Assert.Equal(new Dictionary<string, int> { ["T1"] = 48, ["T2"] = 15, ["T3"] = 9, ["T4"] = 5, ["T5"] = 3 }, perTemplate);
         Assert.Equal(["T3", "T5"], queries.Where(q => q.Filter == "vascular_escalation").Select(q => q.TemplateId).Distinct());
     }
 
@@ -37,11 +38,14 @@ public class QueryTemplateTests
     }
 
     [Fact]
-    // The demo contract's value sets, which r1 was built with. Member 4's contract has not agreed them yet (decision 63).
-    public void Clinical_value_sets_are_the_ones_r1_was_built_with()
+    // r1's value sets, with r3's precise ulcer sites (decision 89): every site word the gate knows, then not_recorded.
+    public void Clinical_value_sets_are_the_ones_the_corpus_is_built_with()
     {
         var phrases = File_().SlotPhrases;
-        Assert.Equal(["plantar_forefoot", "plantar_midfoot", "plantar_hindfoot", "non_plantar", "not_recorded"], phrases["ulcerLocation"].Keys);
+        Assert.Equal(["plantar_forefoot", "plantar_midfoot", "plantar_hindfoot", "non_plantar"], phrases["ulcerLocation"].Keys.Take(4));
+        Assert.Equal("not_recorded", phrases["ulcerLocation"].Keys.Last());
+        Assert.Equal(WoundRag.Core.Gating.ClinicalValues.KnownValues("ulcerLocation").Order(StringComparer.Ordinal),
+            phrases["ulcerLocation"].Keys.Where(k => k != "not_recorded").Order(StringComparer.Ordinal));
         Assert.Equal(["present", "absent", "not_recorded"], phrases["protectiveSensation"].Keys);
         Assert.Equal(["present", "absent", "not_recorded"], phrases["pedalPulses"].Keys);
         Assert.Equal(["positive", "negative", "not_recorded"], phrases["probeToBone"].Keys);

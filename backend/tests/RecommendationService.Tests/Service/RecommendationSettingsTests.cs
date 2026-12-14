@@ -11,7 +11,7 @@ public class RecommendationSettingsTests
     private static readonly Dictionary<string, string?> Valid = new()
     {
         ["ConnectionStrings:Postgres"] = "Host=db;Database=cdss;Username=rag_svc",
-        ["Recommendation:CorpusVersion"] = "iwgdf-2023.r2",
+        ["Recommendation:CorpusVersion"] = "iwgdf-2023.r3",
         ["Generation:Order"] = "deepseek-modelstudio,qwen",
         ["Generation:AttemptTimeoutSeconds"] = "20",
     };
@@ -33,7 +33,7 @@ public class RecommendationSettingsTests
     {
         var settings = Read();
         Assert.Equal("Host=db;Database=cdss;Username=rag_svc", settings.ConnectionString);
-        Assert.Equal("iwgdf-2023.r2", settings.CorpusVersion);
+        Assert.Equal("iwgdf-2023.r3", settings.CorpusVersion);
     }
 
     [Theory]
@@ -56,7 +56,7 @@ public class RecommendationSettingsTests
     public void The_shipped_appsettings_name_the_corpus_the_models_and_the_deadline_but_no_secret()
     {
         var shipped = Shipped();
-        Assert.Equal("iwgdf-2023.r2", shipped["Recommendation:CorpusVersion"]);
+        Assert.Equal("iwgdf-2023.r3", shipped["Recommendation:CorpusVersion"]);
         Assert.Equal("deepseek-modelstudio,qwen", shipped["Generation:Order"]);
         Assert.Equal("20", shipped["Generation:AttemptTimeoutSeconds"]);
         Assert.Null(shipped["ConnectionStrings:Postgres"]);

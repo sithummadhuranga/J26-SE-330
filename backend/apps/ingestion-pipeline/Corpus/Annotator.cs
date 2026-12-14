@@ -4,6 +4,7 @@
 
 using System.Text.RegularExpressions;
 using IngestionPipeline.Pdf;
+using WoundRag.Core.Gating;
 
 namespace IngestionPipeline.Corpus;
 
@@ -18,6 +19,10 @@ public sealed class AnnotationFileDto
     public ClauseEndDto ClauseEnd { get; set; } = new();
     public Dictionary<string, List<string>> FieldTerms { get; set; } = [];
     public Dictionary<string, List<string>> AuthorPrerequisites { get; set; } = [];
+    public Dictionary<string, List<string>> AuthorExclusions { get; set; } = [];
+    public string ValuesStatus { get; set; } = "proposed";
+    public string? ValuesConfirmedOn { get; set; }
+    public Dictionary<string, Dictionary<string, List<string>>> AuthorValues { get; set; } = [];
     public List<string> ProhibitMainClause { get; set; } = [];
     public string ProhibitAnywhere { get; set; } = "";
     public string NegationWatch { get; set; } = "";
@@ -49,7 +54,7 @@ public sealed record Clause(int Start, int End, string EndedBy);
 public sealed record ChunkAnnotation(
     string ChunkId, Clause? ClauseA, List<Clause> ClausesC,
     List<string> ReqA, List<string> ReqC, List<string> ReqAuthor, List<string> MentionedA, List<string> MentionedC,
-    string Polarity, List<string> Flags);
+    string Polarity, List<string> Flags, List<string>? Excluded = null);
 
 public sealed record LocatedThreshold(string ThresholdId, decimal Value, string Unit, string QuotedSource, int PdfIndex, string ChunkId);
 
@@ -71,6 +76,9 @@ public sealed class Annotator
     private readonly Regex _negation;
     private readonly Regex _prohibitAnywhere;
     private readonly Dictionary<string, List<string>> _authorPrerequisites;
+    private readonly Dictionary<string, List<string>> _authorExclusions;
+    private readonly Dictionary<string, Dictionary<string, List<string>>> _authorValues;
+    private readonly bool _valuesConfirmed;
 
     // "•" counts as a word: PAD-R23–R25 list their main clauses as bullets after a colon.
     private static readonly Regex AfterPunct = new(@"[,:]\s*(•|[\w'-]+)", RegexOptions.CultureInvariant);
@@ -99,15 +107,32 @@ public sealed class Annotator
                 throw new InvalidDataException($"annotation.yaml: author_prerequisites {id}: field '{unknown}' is not in the decision 7 vocabulary.");
         }
         _authorPrerequisites = file.AuthorPrerequisites;
+        foreach (var (id, fields) in file.AuthorExclusions)
+        {
+            var unknown = fields.FirstOrDefault(f => !Vocabulary.Contains(f));
+            if (unknown is not null)
+                throw new InvalidDataException($"annotation.yaml: author_exclusions {id}: field '{unknown}' is not in the vocabulary.");
+        }
+        _authorExclusions = file.AuthorExclusions;
+        foreach (var (id, rules) in file.AuthorValues)
+            foreach (var (field, words) in rules)
+            {
+                if (!Vocabulary.Contains(field))
+                    throw new InvalidDataException($"annotation.yaml: author_values {id}: field '{field}' is not in the vocabulary.");
+                var unknown = words.FirstOrDefault(w => !ClinicalValues.KnownValues(field).Contains(w));
+                if (words.Count == 0 || unknown is not null)
+                    throw new InvalidDataException($"annotation.yaml: author_values {id} {field}: '{unknown}' is not a value the gate knows.");
+            }
+        _authorValues = file.AuthorValues;
+        _valuesConfirmed = file.ValuesStatus == "confirmed";
         _terms = file.FieldTerms.SelectMany(kv => kv.Value.Select(t => (kv.Key, new Regex(t, Ci)))).ToList();
         _prohibit = file.ProhibitMainClause.Select(p => new Regex(p, Ci)).ToList();
         _negation = new Regex(file.NegationWatch, Ci);
         _prohibitAnywhere = new Regex(file.ProhibitAnywhere, Ci);
     }
 
-    // The decision 7 vocabulary, the same list as the CHECK in rag/0003.
-    public static readonly IReadOnlySet<string> Vocabulary = new HashSet<string>(StringComparer.Ordinal)
-        { "ulcerLocation", "protectiveSensation", "pedalPulses", "probeToBone", "infectionGrade", "healingTrajectory" };
+    // The Req(d) vocabulary: Core's gate fields, the same list as the CHECK in rag/0012 (decision 7, extended by 89).
+    public static readonly IReadOnlySet<string> Vocabulary = GateFields.Gateable.ToHashSet(StringComparer.Ordinal);
 
     public static readonly IReadOnlySet<string> Variants = new HashSet<string>(StringComparer.Ordinal) { "A", "C", "union" };
 
@@ -120,7 +145,19 @@ public sealed class Annotator
             "union" => Merged(n.ReqA, n.ReqC),
             _ => throw new ArgumentException($"primary_variant '{variant}' is not A, C or union.", nameof(variant)),
         };
-        return Merged(found, n.ReqAuthor);
+        return [.. Merged(found, n.ReqAuthor).Except(n.Excluded ?? [])];
+    }
+
+    // The author's value rules for one recommendation, each site group expanded to its precise sites (decision 88).
+    // Used only once confirmed, and only on fields the recommendation requires.
+    public Dictionary<string, string[]> Values(string chunkId, IReadOnlyCollection<string> required)
+    {
+        if (!_authorValues.TryGetValue(chunkId, out var rules)) return [];
+        if (!_valuesConfirmed) throw new InvalidDataException("annotation.yaml: author_values are not confirmed (values_status).");
+        var notRequired = rules.Keys.FirstOrDefault(f => !required.Contains(f));
+        if (notRequired is not null)
+            throw new InvalidDataException($"annotation.yaml: author_values {chunkId}: '{notRequired}' is not in its Req(d).");
+        return rules.ToDictionary(r => r.Key, r => ClinicalValues.Expand(r.Key, r.Value).Order(StringComparer.Ordinal).ToArray());
     }
 
     public static List<string> Mentioned(ChunkAnnotation n, string variant)
@@ -258,8 +295,10 @@ public sealed class Annotator
 
         List<string> reqAuthor = _authorPrerequisites.TryGetValue(chunk.ChunkId, out var listed) ? [.. listed.Order(StringComparer.Ordinal)] : [];
         if (reqAuthor.Count > 0) flags.Add("prerequisites set by the author");
+        List<string> excluded = _authorExclusions.TryGetValue(chunk.ChunkId, out var dropped) ? [.. dropped.Order(StringComparer.Ordinal)] : [];
+        if (excluded.Count > 0) flags.Add("fields excluded by the author");
 
-        return new ChunkAnnotation(chunk.ChunkId, a, cs, reqA, reqC, reqAuthor, menA, menC, polarity, flags);
+        return new ChunkAnnotation(chunk.ChunkId, a, cs, reqA, reqC, reqAuthor, menA, menC, polarity, flags, excluded);
     }
 
     public static List<LocatedThreshold> LocateThresholds(AnnotationFileDto file, IReadOnlyList<RecommendationChunk> chunks)

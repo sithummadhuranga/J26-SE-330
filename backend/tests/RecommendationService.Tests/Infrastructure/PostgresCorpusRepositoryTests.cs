@@ -1,4 +1,4 @@
-// The corpus repository against the frozen iwgdf-2023.r2: what it reads must be what the Core tests assume (the
+// The corpus repository against the frozen corpus (iwgdf-2023.r3): what it reads must be what the Core tests assume (the
 // stalled-healing rule, the slot words) and what the committed manifest records. Reads settings, IDs and words only.
 
 using System.Security.Cryptography;
@@ -22,7 +22,7 @@ public sealed class PostgresCorpusRepositoryTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private static readonly string ManifestPath = Path.Combine(AppContext.BaseDirectory, "manifests", "iwgdf-2023.r2.json");
+    private static readonly string ManifestPath = Path.Combine(AppContext.BaseDirectory, "manifests", "iwgdf-2023.r3.json");
 
     [DatabaseFact]
     public async Task The_frozen_version_is_the_one_the_committed_manifest_records()
@@ -36,14 +36,14 @@ public sealed class PostgresCorpusRepositoryTests : IDisposable
     }
 
     [DatabaseFact]
-    public async Task The_stalled_healing_rule_comes_from_r2s_thresholds() =>
+    public async Task The_stalled_healing_rule_comes_from_the_corpus_thresholds() =>
         Assert.Equal(TrajectoryTests.PadBps15, (await Repository.LoadFrozenAsync(TestDatabase.CorpusVersion, CancellationToken.None))!.StalledRule);
 
     [DatabaseFact]
     public async Task The_slot_words_are_the_ones_the_core_tests_assume()
     {
         var corpus = (await Repository.LoadFrozenAsync(TestDatabase.CorpusVersion, CancellationToken.None))!;
-        foreach (var (slot, words) in SlotVocabularyTests.R2Words)
+        foreach (var (slot, words) in SlotVocabularyTests.CorpusWords)
             Assert.Equal(words.Order(StringComparer.Ordinal), corpus.Vocabulary.KnownValues(slot).Order(StringComparer.Ordinal));
         Assert.Equal(["T1", "T2", "T3", "T4", "T5"], corpus.Templates);
     }

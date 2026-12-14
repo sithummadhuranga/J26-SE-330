@@ -14,6 +14,7 @@ public sealed record RetrievedChunk
     public string ChunkHash { get; init; } = "";
     public string ChunkType { get; init; } = "";
     public string[] ReqPrerequisites { get; init; } = [];
+    public string ReqValues { get; init; } = "{}";   // rag/0012: {"field": [precise values]}, empty before r3
     public int? DenseRank { get; init; }
     public int? LexicalRank { get; init; }
     public int RrfRank { get; init; }

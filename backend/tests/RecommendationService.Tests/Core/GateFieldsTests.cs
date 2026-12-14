@@ -20,6 +20,24 @@ public class GateFieldsTests
     }
 
     [Fact]
+    public void The_optional_request_fields_are_the_contracts_other_clinical_keys_in_its_order()
+    {
+        var clinical = Contract()["properties"]!["clinicalAssessment"]!;
+        var required = clinical["required"]!.AsArray().Select(n => (string)n!).ToHashSet();
+        var optional = clinical["properties"]!.AsObject().Select(p => p.Key).Where(k => !required.Contains(k));
+        Assert.Equal(optional, GateFields.OptionalRequestFields);
+    }
+
+    [Theory]
+    [InlineData(GateFields.ToeDeformity)]
+    [InlineData(GateFields.PreviousPlantarUlcer)]
+    public void A_new_fields_known_values_are_the_contracts_words_without_not_recorded(string field)
+    {
+        var words = Contract()["properties"]!["clinicalAssessment"]!["properties"]![field]!["enum"]!.AsArray().Select(n => (string)n!);
+        Assert.Equal(words.Where(w => w != GateFields.NotRecorded), ClinicalValues.KnownValues(field));
+    }
+
+    [Fact]
     public void Not_recorded_is_the_contracts_own_word()
     {
         var contract = Contract();
@@ -30,8 +48,11 @@ public class GateFieldsTests
     [Fact]
     public void The_gate_vocabulary_is_what_the_corpus_schema_allows()
     {
-        var schema = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "migrations", "0003_guideline_chunks.sql"));
-        var array = Regex.Match(schema, @"req_prerequisites_vocabulary CHECK \(req_prerequisites <@ ARRAY\[(?<fields>[^\]]+)\]").Groups["fields"].Value;
+        // The newest migration that (re)defines the vocabulary is the one in force.
+        var pattern = new Regex(@"req_prerequisites_vocabulary CHECK \(req_prerequisites <@ ARRAY\[(?<fields>[^\]]+)\]");
+        var latest = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "migrations"), "*.sql").Order(StringComparer.Ordinal)
+            .Select(File.ReadAllText).Last(pattern.IsMatch);
+        var array = pattern.Match(latest).Groups["fields"].Value;
         var allowed = Regex.Matches(array, "'([A-Za-z]+)'").Select(m => m.Groups[1].Value);
         Assert.Equal(allowed.Order(StringComparer.Ordinal), GateFields.Gateable.Order(StringComparer.Ordinal));
     }

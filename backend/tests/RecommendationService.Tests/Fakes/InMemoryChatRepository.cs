@@ -39,7 +39,8 @@ public sealed class InMemoryChatRepository : IChatRepository
 
     public Task<ChatSession?> LoadAsync(Guid sessionId, CancellationToken ct) => Task.FromResult(Sessions.GetValueOrDefault(sessionId));
 
-    public Task<IReadOnlyList<FoundPassage>> SearchAsync(CorpusInfo corpus, IReadOnlyList<string> observed, string query, int limit, CancellationToken ct)
+    public Task<IReadOnlyList<FoundPassage>> SearchAsync(CorpusInfo corpus, IReadOnlyList<string> observed, string query, int limit, CancellationToken ct,
+        IReadOnlyDictionary<string, string>? values = null)
     {
         Searches.Add((query, observed));
         return Task.FromResult<IReadOnlyList<FoundPassage>>([.. SearchResults.Take(limit)]);
@@ -48,7 +49,7 @@ public sealed class InMemoryChatRepository : IChatRepository
     public Dictionary<string, List<WithheldMatch>> Withheld { get; } = [];
 
     public Task<IReadOnlyList<WithheldMatch>> WithheldAsync(CorpusInfo corpus, IReadOnlyList<string> observed, string query, int limit,
-        CancellationToken ct) =>
+        CancellationToken ct, IReadOnlyDictionary<string, string>? values = null) =>
         Task.FromResult<IReadOnlyList<WithheldMatch>>(Withheld.GetValueOrDefault(query) ?? []);
 
     public Task<bool> SaveTurnAsync(ChatSession session, int number, ChatTurnResult turn, DateTimeOffset now, CancellationToken ct)

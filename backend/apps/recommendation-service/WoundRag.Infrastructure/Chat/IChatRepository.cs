@@ -12,11 +12,15 @@ public interface IChatRepository
 
     Task<ChatSession?> LoadAsync(Guid sessionId, CancellationToken ct);
 
-    // Passages of the retrieval pool that match the query and whose Req(d) is within the observed fields.
-    Task<IReadOnlyList<FoundPassage>> SearchAsync(CorpusInfo corpus, IReadOnlyList<string> observed, string query, int limit, CancellationToken ct);
+    // Passages of the retrieval pool that match the query, whose Req(d) is within the observed fields and whose value
+    // rules hold the recorded values (none recorded: no rule passes).
+    Task<IReadOnlyList<FoundPassage>> SearchAsync(CorpusInfo corpus, IReadOnlyList<string> observed, string query, int limit, CancellationToken ct,
+        IReadOnlyDictionary<string, string>? values = null);
 
-    // The gate's withheld passages among the query's best matches in the whole pool, with what each is missing.
-    Task<IReadOnlyList<WithheldMatch>> WithheldAsync(CorpusInfo corpus, IReadOnlyList<string> observed, string query, int limit, CancellationToken ct);
+    // The gate's withheld passages among the query's best matches in the whole pool, with what each is missing; a
+    // passage a recorded value excludes is not withheld but not applicable, and is left out.
+    Task<IReadOnlyList<WithheldMatch>> WithheldAsync(CorpusInfo corpus, IReadOnlyList<string> observed, string query, int limit, CancellationToken ct,
+        IReadOnlyDictionary<string, string>? values = null);
 
     // The turn, its new evidence and its audit in one transaction; false when the turn number was already taken.
     Task<bool> SaveTurnAsync(ChatSession session, int number, ChatTurnResult turn, DateTimeOffset now, CancellationToken ct);

@@ -21,6 +21,19 @@ public class CaseGateTests
     ];
 
     [Fact]
+    public void A_hits_site_rule_reaches_the_gate_and_its_value_excludes_it()
+    {
+        var heel = new RetrievalHit("HEEL", new string('a', 64), "RECOMMENDATION", [GateFields.UlcerLocation], 1,
+            new Dictionary<string, IReadOnlyCollection<string>> { [GateFields.UlcerLocation] = ["plantar_hindfoot"] });
+        var searches = new List<QuerySearch> { S("T1", true, heel, H("ANY", 2, GateFields.UlcerLocation)) };
+        var gate = CaseGate.Evaluate(searches, new HashSet<string> { GateFields.UlcerLocation },
+            new Dictionary<string, string> { [GateFields.UlcerLocation] = "plantar_hallux" }, null);
+        Assert.Equal(["HEEL"], gate.NotApplicable);
+        Assert.Equal(["ANY"], gate.Admissible);
+        Assert.Equal(["ANY"], CaseGate.Admissible(searches[0], gate));
+    }
+
+    [Fact]
     public void Each_distinct_candidate_is_gated_once_in_first_retrieved_order()
     {
         var gate = CaseGate.Evaluate(Searches, GateTests.AllObservedExcept(GateFields.PedalPulses), null);

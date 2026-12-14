@@ -3,8 +3,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
-import '../../core/theme.dart';
-import '../../core/widgets.dart';
+import '../../core/ui/ui.dart' hide SyncStatus;
+import '../../core/widgets.dart' show MediaFrame;
 import '../measurement/capture/capture_runner.dart';
 import 'analysis/wound_analyzer.dart';
 import 'local_analysis.dart';
@@ -46,7 +46,11 @@ class _ReviewScreenState extends State<ReviewScreen> {
     if (analyzer is! LocalAnalyzer || bytes == null) return;
     final messenger = ScaffoldMessenger.of(context);
     final nav = Navigator.of(context);
-    showDialog<void>(context: context, barrierDismissible: false, builder: (_) => const Center(child: CircularProgressIndicator()));
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
     LocalAnalysis? result;
     String? problem;
     try {
@@ -65,7 +69,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
     final shown = result;
     await nav.push(
       MaterialPageRoute<void>(
-        builder: (_) => LocalResultScreen(photoBytes: bytes, analysis: shown, onDone: () => nav.popUntil((r) => r.isFirst)),
+        builder: (_) =>
+            LocalResultScreen(photoBytes: bytes, analysis: shown, onDone: () => nav.popUntil((r) => r.isFirst)),
       ),
     );
   }
@@ -87,16 +92,23 @@ class _ReviewScreenState extends State<ReviewScreen> {
         if (snap.hasError) return _couldNotOpen(context);
         final checked = snap.data;
         if (checked == null) {
+          final t = context.tokens;
           return Scaffold(
-            appBar: AppBar(title: const Text('Review Image')),
-            body: const Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircularProgressIndicator(),
-                  SizedBox(height: 14),
-                  Text('Checking the photo on this phone…', style: TextStyle(color: WoundColors.textSecondary)),
-                ],
+            extendBodyBehindAppBar: true,
+            appBar: const GlassAppBar(title: 'Review Image'),
+            body: WoundBackdrop(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(color: t.tint),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Checking the photo on this phone…',
+                      style: WoundText.subhead.copyWith(fontSize: 15, color: t.secondaryLabel),
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -113,7 +125,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
           useKey: const Key('useImage'),
           allowMeasureWithoutSticker: widget.services.analyzer is LocalAnalyzer,
           withoutLabel: 'Continue without area',
-          withoutNote: 'Without a sticker the area is not measured. The outline, colours and skin type still are. Nothing is saved or synced.',
+          withoutNote:
+              'Without a sticker the area is not measured. The outline, colours and skin type still are. Nothing is saved or synced.',
           onWithoutSticker: _withoutArea,
           onMeasure: _use,
           onRetake: () => Navigator.pop(context),
@@ -123,52 +136,74 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }
 
   Widget _couldNotOpen(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Review Image')),
-    body: ListView(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-      children: [
-        const WoundCard(
-          child: Text('This photo could not be opened. Take it again or choose another one.', style: TextStyle(fontSize: 15, height: 1.4)),
+    extendBodyBehindAppBar: true,
+    appBar: const GlassAppBar(title: 'Review Image'),
+    body: WoundBackdrop(
+      child: BelowGlassAppBar(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          children: [
+            SurfaceCard(
+              child: Text(
+                'This photo could not be opened. Take it again or choose another one.',
+                style: WoundText.body.copyWith(fontSize: 16, height: 1.45, color: context.tokens.label),
+              ),
+            ),
+            const SizedBox(height: 18),
+            FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Retake')),
+          ],
         ),
-        const SizedBox(height: 22),
-        FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Retake')),
-      ],
+      ),
     ),
   );
 
   Widget _sampleReview(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Review Image')),
-    body: ListView(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-      children: [
-        MediaFrame(
-          aspectRatio: 4 / 3,
-          child: WoundIllustration(seed: widget.draft.assessmentId.hashCode),
-        ),
-        const SizedBox(height: 14),
-        WoundCard(
-          child: Column(
-            children: const [
-              KeyValueRow('Image quality', WoundBadge('Good', tone: BadgeTone.success, icon: Icons.check_rounded)),
-              KeyValueRow(
-                'Reference marker',
-                WoundBadge('Detected', tone: BadgeTone.success, icon: Icons.check_rounded),
+    extendBodyBehindAppBar: true,
+    appBar: const GlassAppBar(title: 'Review Image'),
+    body: WoundBackdrop(
+      child: BelowGlassAppBar(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          children: [
+            // The photo on the neutral grey, never on glass (rule 13).
+            MediaFrame(
+              aspectRatio: 4 / 3,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(22),
+                child: ColoredBox(
+                  color: WoundTokens.imageSurface,
+                  child: WoundIllustration(seed: widget.draft.assessmentId.hashCode),
+                ),
               ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 14),
+            const SurfaceCard(
+              padding: EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+              child: Column(
+                children: [
+                  KvRow(
+                    label: 'Image quality',
+                    value: StatusBadge('Good', tone: StatusTone.success, icon: Icons.check_rounded),
+                  ),
+                  KvDivider(),
+                  KvRow(
+                    label: 'Reference marker',
+                    value: StatusBadge('Detected', tone: StatusTone.success, icon: Icons.check_rounded),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+            FilledButton(key: const Key('useImage'), onPressed: _use, child: const Text('Use this image')),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.replay_rounded, size: 18),
+              label: const Text('Retake'),
+            ),
+          ],
         ),
-        const SizedBox(height: 22),
-        DecoratedBox(
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(WoundRadii.m), boxShadow: WoundShadows.accent),
-          child: FilledButton(key: const Key('useImage'), onPressed: _use, child: const Text('Use this image')),
-        ),
-        const SizedBox(height: 10),
-        OutlinedButton.icon(
-          onPressed: () => Navigator.pop(context),
-          icon: const Icon(Icons.replay_rounded, size: 18),
-          label: const Text('Retake'),
-        ),
-      ],
+      ),
     ),
   );
 }

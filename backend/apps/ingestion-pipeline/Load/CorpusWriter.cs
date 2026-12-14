@@ -150,10 +150,10 @@ public static class CorpusWriter
             INSERT INTO rag.guideline_chunks (corpus_version, chunk_id, chunk_type, sub_guideline, section, recommendation_id,
                 parent_chunk_id, rationale_chunk_id, context_header, text, variant_text, source, pdf_index, pdf_index_end,
                 chunk_hash, token_count, embedding, req_prerequisites, mentioned_fields, polarity, grade_strength,
-                grade_certainty, is_best_practice, body_label, list_label, alias_labels, text_divergence, split_connector)
+                grade_certainty, is_best_practice, body_label, list_label, alias_labels, text_divergence, split_connector, req_values)
             VALUES (@v, @id, @type, @sub, @section, @rec, @parent, @rationale, @header, @text, @variant, @source, @pdf, @pdfEnd,
                 @hash, @tokens, @vec::rag.vector, @req, @mentioned, @polarity, @strength, @certainty, @bps, @body, @list,
-                @aliases, @divergence, @connector)
+                @aliases, @divergence, @connector, @reqValues)
             """, ("v", v), ("id", c.ChunkId), ("type", c.ChunkType), ("sub", c.SubGuideline), ("section", c.Section),
             ("rec", c.RecommendationId), ("parent", c.ParentChunkId), ("rationale", c.RationaleChunkId),
             ("header", c.ContextHeader), ("text", c.Text), ("variant", c.VariantText), ("source", c.Source),
@@ -161,7 +161,8 @@ public static class CorpusWriter
             ("vec", c.Embedding is null ? null : VectorText(c.Embedding)), ("req", c.ReqPrerequisites),
             ("mentioned", c.MentionedFields), ("polarity", c.Polarity), ("strength", c.GradeStrength),
             ("certainty", c.GradeCertainty), ("bps", c.IsBestPractice), ("body", c.BodyLabel), ("list", c.ListLabel),
-            ("aliases", c.AliasLabels), ("divergence", c.TextDivergence), ("connector", c.SplitConnector));
+            ("aliases", c.AliasLabels), ("divergence", c.TextDivergence), ("connector", c.SplitConnector),
+            ("reqValues", new Jsonb(c.ReqValuesJson)));
 
     // Each float in its shortest round-trip form, so PostgreSQL parses back exactly the float in the cache.
     public static string VectorText(float[] vector) =>

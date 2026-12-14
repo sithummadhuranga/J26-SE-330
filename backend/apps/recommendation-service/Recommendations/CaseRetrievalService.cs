@@ -22,7 +22,8 @@ public sealed class CaseRetrievalService(ICorpusRepository corpus, IGuidelineRet
 
         var searches = new List<QuerySearch>();
         foreach (var query in plan) searches.Add(await retrieval.SearchAsync(frozen.Info, query, ct));
-        var gate = CaseGate.Evaluate(searches, observed, trajectory.NotComputableReason);
+        var values = Observations.Values(input.Clinical, trajectory);
+        var gate = CaseGate.Evaluate(searches, observed, values, trajectory.NotComputableReason);
 
         var outcomes = new List<QueryOutcome>();
         foreach (var search in searches)
@@ -33,6 +34,6 @@ public sealed class CaseRetrievalService(ICorpusRepository corpus, IGuidelineRet
             var order = RerankOrder.Apply(passages, stored);
             outcomes.Add(new QueryOutcome(search, order, order.Mode == RerankOrder.Stored ? stored : new Dictionary<string, double>()));
         }
-        return new CaseOutcome(trajectory, observed, outcomes, gate);
+        return new CaseOutcome(trajectory, observed, outcomes, gate, values);
     }
 }

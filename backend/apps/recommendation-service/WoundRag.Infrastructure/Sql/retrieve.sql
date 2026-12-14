@@ -8,7 +8,7 @@ SELECT EXISTS (
 ) AS vector_found;
 
 WITH pool AS (
-    SELECT chunk_id, chunk_hash, chunk_type, req_prerequisites, embedding, tsv
+    SELECT chunk_id, chunk_hash, chunk_type, req_prerequisites, req_values, embedding, tsv
     FROM rag.guideline_chunks
     WHERE corpus_version = @version AND chunk_type = ANY (@types)
       AND (@subGuideline::text IS NULL OR sub_guideline = @subGuideline)
@@ -35,7 +35,7 @@ lexical AS (
 ),
 fused AS (
     -- numeric, not float, so equal sums are equal and the chunk_id tie-break decides.
-    SELECT p.chunk_id, p.chunk_hash, p.chunk_type, p.req_prerequisites,
+    SELECT p.chunk_id, p.chunk_hash, p.chunk_type, p.req_prerequisites, p.req_values,
            d.rank AS dense_rank, l.rank AS lexical_rank,
            coalesce(1.0 / (60 + d.rank), 0) + coalesce(1.0 / (60 + l.rank), 0) AS rrf_score
     FROM pool p
@@ -47,6 +47,7 @@ SELECT chunk_id          AS "ChunkId",
        chunk_hash        AS "ChunkHash",
        chunk_type        AS "ChunkType",
        req_prerequisites AS "ReqPrerequisites",
+       req_values::text  AS "ReqValues",
        dense_rank        AS "DenseRank",
        lexical_rank      AS "LexicalRank",
        row_number() OVER (ORDER BY rrf_score DESC, chunk_id COLLATE "C")::int AS "RrfRank"

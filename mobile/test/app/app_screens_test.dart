@@ -92,19 +92,27 @@ void main() {
     await tapAndSettle(tester, find.byKey(const Key('useImage')));
     expect(find.text('Analyzing Assessment'), findsOneWidget);
 
-    // Four analysis steps, then the save, then the sync that brings the advice back.
+    // Four analysis steps and the save; then the summary opens by itself and fetches the guidance in the background.
+    expect(find.text('Evidence retrieval'), findsNothing, reason: 'the analysis no longer waits for the guidance');
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(seconds: 1));
       await settle(tester);
     }
-    expect(find.text('Analysis complete'), findsOneWidget);
+    expect(find.text('Assessment Summary'), findsOneWidget);
     expect(gateway.storedEvents, hasLength(1), reason: 'the assessment reached the server');
     final stored = gateway.storedEvents.values.single;
-    expect(stored['clinicalAssessment'], {'pedalPulses': 'present', 'protectiveSensation': 'absent'});
+    // Event 1.1 (DRAFT, Member 3): every key is saved; what the nurse did not answer stays not recorded.
+    expect(stored['clinicalAssessment'], {
+      'pedalPulses': 'present',
+      'protectiveSensation': 'absent',
+      'ulcerLocation': 'not_recorded',
+      'probeToBone': 'not_recorded',
+      'infectionGrade': 'not_recorded',
+      'toeDeformity': 'not_recorded',
+      'previousPlantarUlcer': 'not_recorded',
+    });
     expect(stored['patientRef'], matches(RegExp(r'^p-[0-9a-f]{6,32}$')), reason: 'unlinked: a fresh pseudonymous ref');
 
-    await tapAndSettle(tester, find.byKey(const Key('viewResults')));
-    expect(find.text('Assessment Summary'), findsOneWidget);
     expect(find.byKey(const Key('woundArea')), findsOneWidget);
     expect(find.text('Advice ready'), findsOneWidget);
     // It's a long page, so scroll down to the clinical answers and the guidance button like a clinician would.
@@ -117,7 +125,7 @@ void main() {
     await tapAndSettle(tester, find.byKey(const Key('viewGuidance')));
     expect(find.text('Evidence-Based Guidance'), findsOneWidget);
     expect(find.text('Fake advice [S1].'), findsOneWidget);
-    await tester.pageBack();
+    await tester.tap(find.byKey(const Key('back'))); // the glass app bar's round back button
     await settle(tester);
 
     await tapAndSettle(tester, find.byKey(const Key('done')));
@@ -128,7 +136,7 @@ void main() {
 
   testWidgets('patients: add one by label, and the label reaches the server on the next sync', (tester) async {
     await open(tester);
-    await tapAndSettle(tester, find.text('Patients'));
+    await tapAndSettle(tester, find.byKey(const Key('tab-Patients')));
     expect(find.text('No patients yet'), findsOneWidget);
 
     await tapAndSettle(tester, find.byKey(const Key('addPatient')));
@@ -152,9 +160,36 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('offline: no strip on Home (its pill says it), a strip on the other tabs that can be closed until the next time', (
+    tester,
+  ) async {
+    await open(tester);
+    gateway.reachable = false;
+    unawaited(services.scheduler.syncNow());
+    await settle(tester);
+    expect(find.text('Offline'), findsOneWidget, reason: 'the Home pill');
+    expect(find.byKey(const Key('offlineBanner')), findsNothing, reason: 'not repeated on Home');
+
+    await tapAndSettle(tester, find.byKey(const Key('tab-Patients')));
+    expect(find.byKey(const Key('offlineBanner')), findsOneWidget);
+    await tapAndSettle(tester, find.byKey(const Key('dismissOffline')));
+    expect(find.byKey(const Key('offlineBanner')), findsNothing);
+    await tapAndSettle(tester, find.byKey(const Key('tab-History')));
+    expect(find.byKey(const Key('offlineBanner')), findsNothing, reason: 'closed until the phone is back online');
+
+    gateway.reachable = true;
+    unawaited(services.scheduler.syncNow());
+    await settle(tester);
+    gateway.reachable = false;
+    unawaited(services.scheduler.syncNow());
+    await settle(tester);
+    expect(find.byKey(const Key('offlineBanner')), findsOneWidget, reason: 'offline again: shown again');
+    await close(tester);
+  });
+
   testWidgets('without a session, Profile and the banner say to sign in again', (tester) async {
     await open(tester, signIn: false);
-    await tapAndSettle(tester, find.text('Profile'));
+    await tapAndSettle(tester, find.byKey(const Key('tab-Profile')));
     await tapAndSettle(tester, find.byKey(const Key('syncNow')));
     expect(find.textContaining('Sign in again to sync'), findsOneWidget);
     expect(find.byKey(const Key('offlineBanner')), findsOneWidget);
@@ -217,11 +252,28 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('signing out with nothing waiting still asks first, and Cancel keeps the session', (tester) async {
+    await open(tester);
+    await tapAndSettle(tester, find.byKey(const Key('tab-Profile')));
+
+    await tapAndSettle(tester, find.byKey(const Key('signOut')));
+    expect(find.text('Sign out of this phone?'), findsOneWidget);
+    await tapAndSettle(tester, find.text('Cancel'));
+    expect(await services.auth.hasSession(), isTrue);
+    expect(signedOut, 0);
+
+    await tapAndSettle(tester, find.byKey(const Key('signOut')));
+    await tapAndSettle(tester, find.byKey(const Key('signOutConfirm')));
+    expect(await services.auth.hasSession(), isFalse);
+    expect(signedOut, 1);
+    await close(tester);
+  });
+
   testWidgets('signing out with assessments still waiting asks first', (tester) async {
     await open(tester);
     gateway.reachable = false;
     await services.queue.enqueue(sampleEvent());
-    await tapAndSettle(tester, find.text('Profile'));
+    await tapAndSettle(tester, find.byKey(const Key('tab-Profile')));
 
     await tapAndSettle(tester, find.byKey(const Key('signOut')));
     expect(find.textContaining('1 assessment has not reached the server yet'), findsOneWidget);
@@ -237,7 +289,7 @@ void main() {
 
   Future<void> openAccount(WidgetTester tester) async {
     account.thisDevice = await services.queue.deviceId();
-    await tapAndSettle(tester, find.text('Profile'));
+    await tapAndSettle(tester, find.byKey(const Key('tab-Profile')));
     await tapAndSettle(tester, find.byKey(const Key('account')));
   }
 
