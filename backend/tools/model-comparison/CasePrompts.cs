@@ -27,7 +27,7 @@ public sealed record CasePrompt(string Case, string Findings, IReadOnlyList<Deli
 
     public PromptText Prompt(string version) => version switch
     {
-        "v1" => PromptBuilder.Build(Findings, Sections),
+        "v1" => PromptV1Baseline.Build(Findings, Sections),
         "v2" => PromptV2Draft.Build(Findings, Sections),
         "v2.1" => PromptV2Draft.BuildV21(Findings, Sections),
         _ => throw new ArgumentException($"unknown prompt version '{version}'", nameof(version)),

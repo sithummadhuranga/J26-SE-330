@@ -12,8 +12,9 @@ namespace RecommendationService.Tests.Core;
 
 public class PromptTests
 {
-    // SHA-256 of the instruction text approved in the demo's decision 38 with its second amendment (7 Oct 2026).
-    private const string ApprovedInstructionsSha256 = "a3152e7f3f444cd806670ef69ad658c0dddce94b3cae8ffef003a90c2f0b58d3";
+    // SHA-256 of prompt v2.1, approved by the author on 15 Dec 2026 (decision 95). v1 (a3152e7f...) is pinned in the
+    // comparison tool as its baseline.
+    private const string ApprovedInstructionsSha256 = "e5c9332ca3c68486e3fbd850a7b3cbe6819ec243955815859c9b4cefe33f3273";
 
     private static readonly StalledHealingRule R2Rule = new(StalledHealingRule.PadBps15, 50, 4);
 
@@ -24,6 +25,19 @@ public class PromptTests
         Assert.Equal(ApprovedInstructionsSha256, hash);
         Assert.DoesNotContain("\r", PromptBuilder.Instructions);
     }
+
+    // The safety rules every version keeps (only the passages, the heading, a tag on every sentence with nothing after
+    // it, strength and direction), and v2.1's additions to rule 4 and rule 6.
+    [Theory]
+    [InlineData("Use only the passages. Do not add any clinical fact, dose, threshold, test or advice that is not in them.")]
+    [InlineData("Write each sentence under the heading its passage is listed under. Never move a passage to another heading.")]
+    [InlineData("End every sentence with the tag of each passage it comes from, and put nothing after the tags, not even a full stop.")]
+    [InlineData("Keep each passage's strength and direction: \"do not\" stays \"do not\", \"consider\" stays \"consider\"")]
+    [InlineData("\"We suggest not using X\" is written \"Consider not using X\", never \"Do not use X\".")]
+    [InlineData("\"Use\" and \"choose\" are never weakened to \"consider\".")]
+    [InlineData("Never leave out any other condition of the passage")]
+    public void The_instructions_keep_the_safety_rules(string rule) =>
+        Assert.Contains(rule, System.Text.RegularExpressions.Regex.Replace(PromptBuilder.Instructions, @"\s+", " "), StringComparison.Ordinal);
 
     [Fact]
     public void The_instructions_name_the_response_sections_in_order()

@@ -172,4 +172,15 @@ public class ComparisonTests
             Assert.Contains(rule, text, StringComparison.Ordinal);
         Assert.NotEqual(PromptV2Draft.Instructions, PromptV2Draft.InstructionsV21);
     }
+
+    // The recorded v1 baseline cannot drift, and the v2.1 the comparison measured is exactly what the service sends.
+    [Fact]
+    public void The_v1_baseline_is_the_old_approved_text_and_v21_is_the_services_prompt()
+    {
+        var v1 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(PromptV1Baseline.Instructions)));
+        Assert.Equal("a3152e7f3f444cd806670ef69ad658c0dddce94b3cae8ffef003a90c2f0b58d3", v1);
+        Assert.Equal(PromptV1Baseline.Instructions, Case.Prompt("v1").System);
+        Assert.Equal(PromptBuilder.Instructions, PromptV2Draft.InstructionsV21);
+        Assert.Equal(PromptBuilder.Build(Case.Findings, Case.Sections), Case.Prompt("v2.1"));
+    }
 }
