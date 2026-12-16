@@ -4,3 +4,5 @@ guideline-corpus/source/
 guideline-corpus/exports/
 guideline-corpus/.cache/
 guideline-corpus/transcriptions/
+# Model comparison output holds model text adapted from the guideline (CC BY-NC-ND); never committed.
+model-comparison/results/
