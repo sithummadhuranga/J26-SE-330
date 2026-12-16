@@ -1,38 +1,33 @@
-// Gemini as the support checker (author's decision of 14 Dec 2026, option A). Measured on 13 Dec 2026, Gemini answers
-// "1. SUPPORTED" where the verdict reader expects "1 SUPPORTED". Rather than loosen the reader, Gemini is asked for
-// JSON under an enforced schema, and each item is rewritten as the exact line the reader expects. The reader itself is
-// unchanged and still checks the count, the numbering and the words. Anything that is not exactly the expected JSON
-// is handed to the reader as it came, where it is unreadable and blocks.
+// Gemini's checker verdicts as JSON (option A, 14 Dec 2026): the schema, the one sentence added to the check's own
+// prompt, and the strict rewrite into verdict lines. Only exactly the expected JSON is rewritten; anything else is
+// returned as it came, where the unchanged reader finds it unreadable and blocks.
 
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using WoundRag.Core.Generation;
+using WoundRag.Core.Chat.Checks;
 
-namespace ModelComparison.Clients;
+namespace WoundRag.Infrastructure.Generation;
 
 public static class GeminiVerdicts
 {
-    public const string JsonNote = """
+    // The wording measured in Stage 1 for the support check; the translation check numbers pairs, not statements.
+    public const string StatementNote = """
 
         Give the answer as the JSON array the response schema defines: one item per statement, in
         order, with the statement's number and its verdict.
         """;
 
-    // The same note for the translation check, which numbers pairs, not statements.
-    public const string EquivalenceJsonNote = """
+    public const string PairNote = """
 
         Give the answer as the JSON array the response schema defines: one item per pair, in order,
         with the pair's number and its verdict.
         """;
 
-    public static JsonObject SupportSchema() => Schema("SUPPORTED", "UNSUPPORTED");
+    public static string Note(string pass) => pass == AnswerVerification.Same ? PairNote : StatementNote;
 
-    // The chat's translation check (AnswerVerification.EquivalenceInstructions) answers SAME or DIFFERENT.
-    public static JsonObject EquivalenceSchema() => Schema("SAME", "DIFFERENT");
-
-    private static JsonObject Schema(string pass, string fail) => new()
+    public static JsonObject Schema(string pass, string fail) => new()
     {
         ["type"] = "ARRAY",
         ["items"] = new JsonObject
@@ -48,10 +43,7 @@ public static class GeminiVerdicts
         },
     };
 
-    // The chat's support prompt, word for word, with only the note on the answer's form added.
-    public static PromptText SupportPrompt(PromptText linePrompt) => new(linePrompt.System + JsonNote, linePrompt.User);
-
-    // "[{"number":1,"verdict":"SUPPORTED"}]" -> "1 SUPPORTED". Extra keys, other types or other shapes: returned as is.
+    // [{"number":1,"verdict":"SUPPORTED"}] -> "1 SUPPORTED\n". Extra keys, other types or other shapes: returned as is.
     public static string ToLines(string text)
     {
         try

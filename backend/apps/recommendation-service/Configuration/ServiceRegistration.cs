@@ -21,7 +21,7 @@ namespace RecommendationService.Configuration;
 
 public static class ServiceRegistration
 {
-    public const string ModelStudioClient = "model-studio";
+    public const string GenerationClient = "generation";
 
     public static IServiceCollection AddRecommendationService(this IServiceCollection services, RecommendationSettings settings)
     {
@@ -34,7 +34,7 @@ public static class ServiceRegistration
         services.AddSingleton<CaseRetrievalService>();
 
         // The chain lives for the whole process, so its client is long-lived; the pooled lifetime still picks up DNS changes.
-        services.AddHttpClient(ModelStudioClient)
+        services.AddHttpClient(GenerationClient)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddSingleton(sp => new GenerationChain(Generators(sp, settings.Generation)));
@@ -54,7 +54,7 @@ public static class ServiceRegistration
         services.AddSingleton<IRequestRepository, PostgresRequestRepository>();
         services.AddSingleton<RecommendationUseCase>();
 
-        // The follow-up chat: the same models, in the same order; the second one verifies the first one's answer.
+        // The follow-up chat: the same models, in the same order; the one that did not answer verifies (decision 99).
         services.AddSingleton<IChatRepository, PostgresChatRepository>();
         services.AddSingleton(sp => new ChatTurnEngine([.. sp.GetRequiredService<GenerationChain>().Generators.OfType<IChatModel>()]));
         services.AddSingleton(_ => new ChatRequestReader(ChatContract.FromOutputDirectory()));
@@ -65,6 +65,6 @@ public static class ServiceRegistration
     private static IReadOnlyList<ITextGenerator> Generators(IServiceProvider services, GenerationSettings generation) =>
         !generation.HasKeys
             ? []
-            : ModelStudioGenerator.InOrder(services.GetRequiredService<IHttpClientFactory>().CreateClient(ModelStudioClient),
-                generation.Order, generation.ApiKey!, generation.WorkspaceId!, generation.AttemptTimeout);
+            : GenerationModels.InOrder(services.GetRequiredService<IHttpClientFactory>().CreateClient(GenerationClient),
+                generation.Order, generation.DeepSeekApiKey!, generation.GeminiApiKey!, generation.AttemptTimeout);
 }

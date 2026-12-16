@@ -2,7 +2,7 @@
 // as in production, with no fallback: each model is measured alone), then, if the answer passed the provenance
 // check, the other family's support check (decision 94). The final mode is what a clinician would have been shown.
 
-using ModelComparison.Clients;
+using WoundRag.Core.Chat.Agent;
 using WoundRag.Core.Chat.Checks;
 using WoundRag.Core.Generation;
 
@@ -40,7 +40,7 @@ public sealed class Comparison(Ledger ledger)
         var generation = await new GenerationChain([setup.Writer]).RunAsync(prompt, text => AnswerReader.Read(text, ResponseSections.All, tags).Problem, ct);
         var attempt = generation.Attempts.Single();
         var reply = attempt.Reply;
-        var cacheHit = setup.Writer is DeepSeekGenerator ds ? ds.LastCacheHitTokens : 0;
+        var cacheHit = reply.CachedTokens;
         var writerCost = Prices.Cost(setup.Writer.Model, reply.InputTokens, cacheHit, reply.OutputTokens, reply.ReasoningTokens);
         ledger.Add(writerCost);
 
@@ -60,22 +60,28 @@ public sealed class Comparison(Ledger ledger)
             checkerOutcome == CheckerOutcomes.Passed ? GenerationModes.Generated : GenerationModes.Extractive, answer, reply.Text, checkerText);
     }
 
-    // The chat's verifier prompt and strict verdict reader, unchanged: every statement in section order. A Gemini checker
-    // answers in schema-enforced JSON, rewritten as verdict lines before the same reader sees them (GeminiVerdicts).
+    // The chat's verifier prompt and strict verdict reader, unchanged: every statement in section order. A checker that
+    // offers structured verdicts (Gemini, IVerdictModel) is asked for them, as the service's chat engine does.
     private async Task<(string Outcome, string? Problem, int LatencyMs, decimal Cost, string? Text)> CheckAsync(ITextGenerator checker,
         IReadOnlyDictionary<string, IReadOnlyList<AnswerItem>> answer, IReadOnlyDictionary<string, string> passages, CancellationToken ct)
     {
         var statements = ResponseSections.All.SelectMany(s => answer[s]).ToList();
-        var json = checker is GeminiGenerator { JsonVerdicts: true };
         var prompt = AnswerVerification.SupportPrompt(statements, passages);
-        var reply = await checker.GenerateAsync(json ? GeminiVerdicts.SupportPrompt(prompt) : prompt, ct);
-        var cacheHit = checker is DeepSeekGenerator ds ? ds.LastCacheHitTokens : 0;
-        var cost = Prices.Cost(checker.Model, reply.InputTokens, cacheHit, reply.OutputTokens, reply.ReasoningTokens);
+        var r = checker is IVerdictModel structured
+            ? From(await structured.VerdictsAsync(prompt, AnswerVerification.Supported, AnswerVerification.Unsupported, ct))
+            : From(await checker.GenerateAsync(prompt, ct));
+        var cost = Prices.Cost(checker.Model, r.InputTokens, r.CachedTokens, r.OutputTokens, r.ReasoningTokens);
         ledger.Add(cost);
-        if (reply.Status != ReplyStatus.Ok)
-            return (reply.Status == ReplyStatus.Unavailable ? CheckerOutcomes.Unavailable : CheckerOutcomes.Rejected, reply.Detail, reply.LatencyMs, cost, null);
-        var text = reply.Text ?? "";
-        var verdict = AnswerVerification.ReadSupport(json ? GeminiVerdicts.ToLines(text) : text, statements.Count);
-        return (verdict.Passed ? CheckerOutcomes.Passed : CheckerOutcomes.Blocked, verdict.Problem, reply.LatencyMs, cost, reply.Text);
+        if (r.Status != ReplyStatus.Ok)
+            return (r.Status == ReplyStatus.Unavailable ? CheckerOutcomes.Unavailable : CheckerOutcomes.Rejected, r.Detail, r.LatencyMs, cost, null);
+        var verdict = AnswerVerification.ReadSupport(r.Text ?? "", statements.Count);
+        return (verdict.Passed ? CheckerOutcomes.Passed : CheckerOutcomes.Blocked, verdict.Problem, r.LatencyMs, cost, r.Text);
     }
+
+    private sealed record CheckReply(ReplyStatus Status, string? Text, int InputTokens, int CachedTokens, int OutputTokens, int ReasoningTokens,
+        int LatencyMs, string? Detail);
+
+    private static CheckReply From(ChatReply r) => new(r.Status, r.Text, r.InputTokens, r.CachedTokens, r.OutputTokens, r.ReasoningTokens, r.LatencyMs, r.Detail);
+
+    private static CheckReply From(GeneratorReply r) => new(r.Status, r.Text, r.InputTokens, r.CachedTokens, r.OutputTokens, r.ReasoningTokens, r.LatencyMs, r.Detail);
 }

@@ -34,7 +34,7 @@ public class ChatUseCaseTests
         }
 
         public ChatUseCase UseCase() => new(Chat, Corpus, new ChatTurnEngine([.. Models]), new ChatRequestReader(Contract),
-            new RecommendationSettings("Host=unused", InMemoryCorpus.Version, new GenerationSettings(["qwen"], TimeSpan.FromSeconds(20), null, null)),
+            new RecommendationSettings("Host=unused", InMemoryCorpus.Version, new GenerationSettings(["deepseek"], TimeSpan.FromSeconds(20), null, null)),
             new FixedClock(new DateTimeOffset(2026, 10, 19, 9, 0, 0, TimeSpan.Zero)));
 
         public async Task<Guid> StartedAsync()

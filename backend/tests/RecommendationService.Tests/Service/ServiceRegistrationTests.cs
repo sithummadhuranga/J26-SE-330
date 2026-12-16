@@ -16,7 +16,7 @@ namespace RecommendationService.Tests.Service;
 
 public class ServiceRegistrationTests
 {
-    private static readonly GenerationSettings NoKeys = new(["deepseek-modelstudio", "qwen"], TimeSpan.FromSeconds(20), null, null);
+    private static readonly GenerationSettings NoKeys = new(["deepseek", "gemini"], TimeSpan.FromSeconds(20), null, null);
 
     private static readonly RecommendationSettings Settings = new("Host=db;Database=cdss;Username=rag_svc", "iwgdf-2023.r3", NoKeys);
 
@@ -56,14 +56,17 @@ public class ServiceRegistrationTests
     }
 
     [Fact]
-    public void With_keys_the_chain_asks_deepseek_then_qwen_through_the_http_client_factory()
+    public void With_keys_the_chain_asks_deepseek_then_gemini_and_the_chat_uses_the_same_models()
     {
-        var withKeys = Settings with { Generation = NoKeys with { ApiKey = "k", WorkspaceId = "ws" } };
+        var withKeys = Settings with { Generation = NoKeys with { DeepSeekApiKey = "k1", GeminiApiKey = "k2" } };
         using var services = new ServiceCollection().AddRecommendationService(withKeys).BuildServiceProvider();
         var chain = services.GetRequiredService<GenerationChain>();
-        Assert.All(chain.Generators, g => Assert.IsType<ModelStudioGenerator>(g));
-        Assert.Equal(["deepseek-v4.1-flash", "qwen3.7-flash-2026-07-15"], chain.Generators.Select(g => g.Model));
+        Assert.IsType<DeepSeekGenerator>(chain.Generators[0]);
+        var gemini = Assert.IsType<GeminiGenerator>(chain.Generators[1]);
+        Assert.Equal(["deepseek-flash", "gemini-3.8-flash"], chain.Generators.Select(g => g.Model));
+        Assert.Equal("low", gemini.ThinkingLevel);
         Assert.Same(chain, services.GetRequiredService<GenerationChain>());
+        Assert.NotNull(services.GetRequiredService<WoundRag.Core.Chat.ChatTurnEngine>());
     }
 
     [Fact]

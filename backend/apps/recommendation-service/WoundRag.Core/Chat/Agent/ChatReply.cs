@@ -1,4 +1,5 @@
-// A model's reply with its usage block. ReasoningTokens must stay 0: thinking is sent disabled.
+// A model's reply with its usage block. ReasoningTokens are recorded (Gemini thinks at its lowest level, decision 93);
+// reasoning text is never kept.
 
 using WoundRag.Core.Generation;
 

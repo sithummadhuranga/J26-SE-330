@@ -65,7 +65,8 @@ public sealed class ChatTurnEngine(IReadOnlyList<IChatModel> models)
         var verifier = models.FirstOrDefault(m => !ReferenceEquals(m, answering));
         if (verifier is null)
             return turn.Failed(ChatOutcome.Blocked, texts.Blocked, "no independent verifier is configured");
-        var support = await CallAsync(verifier, ChatPurpose.Verify, AnswerVerification.SupportPrompt(english, work.TextByTag), turn.Calls, ct);
+        var support = await CheckAsync(verifier, ChatPurpose.Verify, AnswerVerification.SupportPrompt(english, work.TextByTag),
+            AnswerVerification.Supported, AnswerVerification.Unsupported, turn.Calls, ct);
         if (support.Status != ReplyStatus.Ok)
             return turn.Failed(ChatOutcome.Blocked, texts.Blocked, "verifier " + Failure(support));
         var verdict = AnswerVerification.ReadSupport(support.Text ?? "", english.Count);
@@ -92,11 +93,22 @@ public sealed class ChatTurnEngine(IReadOnlyList<IChatModel> models)
         var translation = AnswerTranslation.Read(reply.Text ?? "", english);
         if (translation.Problem is not null) return (null, "structure: " + translation.Problem);
 
-        var check = await CallAsync(verifier, ChatPurpose.VerifyTranslation,
-            AnswerVerification.EquivalencePrompt(language, english, translation.Statements), calls, ct);
+        var check = await CheckAsync(verifier, ChatPurpose.VerifyTranslation,
+            AnswerVerification.EquivalencePrompt(language, english, translation.Statements), AnswerVerification.Same, AnswerVerification.Different, calls, ct);
         if (check.Status != ReplyStatus.Ok) return (null, "verifier " + Failure(check));
         var verdict = AnswerVerification.ReadEquivalence(check.Text ?? "", english.Count);
         return verdict.Passed ? (translation.Statements, null) : (null, "equivalence: " + verdict.Problem);
+    }
+
+    // A check: a model that offers structured verdicts is asked for them (IVerdictModel); the reply is read by the same
+    // strict reader either way.
+    private static async Task<ChatReply> CheckAsync(IChatModel model, string purpose, PromptText prompt, string pass, string fail,
+        List<ModelCall> calls, CancellationToken ct)
+    {
+        if (model is not IVerdictModel structured) return await CallAsync(model, purpose, prompt, calls, ct);
+        var reply = await structured.VerdictsAsync(prompt, pass, fail, ct);
+        calls.Add(new ModelCall(purpose, model.Provider, model.Model, reply));
+        return reply;
     }
 
     private static async Task<ChatReply> CallAsync(IChatModel model, string purpose, PromptText prompt, List<ModelCall> calls, CancellationToken ct)

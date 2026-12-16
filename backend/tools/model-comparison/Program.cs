@@ -14,7 +14,6 @@
 
 using System.Globalization;
 using ModelComparison;
-using ModelComparison.Clients;
 using Npgsql;
 using WoundRag.Core.Generation;
 using WoundRag.Infrastructure.Generation;
@@ -139,8 +138,8 @@ namespace ModelComparison
                 : needKeys ? throw new InvalidOperationException($"{name} is not set (load ~/.config/woundrag/secrets.env).") : "dry-run";
 
             ITextGenerator Gemini(string model, string level) => new GeminiGenerator(http, model, level, Key("GEMINI_API_KEY"), deadline);
-            ITextGenerator GeminiChecker() => new GeminiGenerator(http, "gemini-3.8-flash", "low", Key("GEMINI_API_KEY"), deadline,
-                GeminiVerdicts.SupportSchema());
+            // As a checker Gemini answers in schema-enforced JSON through IVerdictModel (option A, 14 Dec 2026).
+            ITextGenerator GeminiChecker() => Gemini("gemini-3.8-flash", "low");
             ITextGenerator DeepSeek() => new DeepSeekGenerator(http, "deepseek-flash", Key("DEEPSEEK_API_KEY"), deadline);
 
             return [.. names.Select(name => name switch

@@ -1,4 +1,6 @@
 // One model on Alibaba Model Studio (Singapore), called through its OpenAI-format chat endpoint (decision 40).
+// Not used by the service since decision 98 (16 Dec 2026); kept so the model comparison tool can rerun its recorded
+// baseline (deepseek-v4.1-flash).
 // Plain HttpClient and hand-built JSON: enable_thinking is a non-standard field an SDK may drop, and both models
 // think by default, so it is sent false; that it stays off was measured in the demo (0 reasoning tokens).
 // The protocol sends one prompt; the follow-up chat sends a conversation with tools (demo decision 49).

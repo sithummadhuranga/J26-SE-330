@@ -58,7 +58,7 @@ public class RecommendationUseCaseTests
             foreach (var p in new[] { Recommendation("A-R01"), Recommendation("P-R01") }) Store.Passages[p.ChunkId] = p;
 
             var settings = new RecommendationSettings("Host=unused", InMemoryCorpus.Version,
-                new GenerationSettings(["qwen"], TimeSpan.FromSeconds(20), null, null));
+                new GenerationSettings(["deepseek"], TimeSpan.FromSeconds(20), null, null));
             var protocol = new ProtocolService(Store, Store, new GenerationChain([Writer]), Placement(("A-R01", "management"), ("P-R01", "management")));
             UseCase = new RecommendationUseCase(RequestReaderTests.Reader, Check, Corpus, new CaseRetrievalService(Corpus, Corpus, Corpus),
                 protocol, Requests, settings, new FixedClock(new DateTimeOffset(2026, 10, 18, 12, 0, 0, TimeSpan.Zero)));

@@ -1,7 +1,7 @@
 // The --chat run: estimate, run turn by turn under the ceiling, write the chat reports.
 
 using System.Globalization;
-using ModelComparison.Clients;
+using WoundRag.Infrastructure.Generation;
 using Npgsql;
 
 namespace ModelComparison;
@@ -17,7 +17,7 @@ internal static class ChatProgram
     {
         string Key(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v
             : !options.DryRun ? throw new InvalidOperationException($"{name} is not set (load ~/.config/woundrag/secrets.env).") : "dry-run";
-        // One client object per model and setup: Gemini keeps its tool-call signatures per object.
+        // The service's own adapters (Stage 2); Gemini's tool-call signatures travel on ToolCall.Signature.
         GeminiGenerator Gemini() => new(http, "gemini-3.8-flash", "low", Key("GEMINI_API_KEY"), options.Deadline);
         DeepSeekGenerator DeepSeek() => new(http, "deepseek-flash", Key("DEEPSEEK_API_KEY"), options.Deadline);
         var setups = options.Setups.Select(name => name switch

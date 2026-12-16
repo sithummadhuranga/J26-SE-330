@@ -12,7 +12,7 @@ public class RecommendationSettingsTests
     {
         ["ConnectionStrings:Postgres"] = "Host=db;Database=cdss;Username=rag_svc",
         ["Recommendation:CorpusVersion"] = "iwgdf-2023.r3",
-        ["Generation:Order"] = "deepseek-modelstudio,qwen",
+        ["Generation:Order"] = "deepseek,gemini",
         ["Generation:AttemptTimeoutSeconds"] = "20",
     };
 
@@ -57,18 +57,18 @@ public class RecommendationSettingsTests
     {
         var shipped = Shipped();
         Assert.Equal("iwgdf-2023.r3", shipped["Recommendation:CorpusVersion"]);
-        Assert.Equal("deepseek-modelstudio,qwen", shipped["Generation:Order"]);
+        Assert.Equal("deepseek,gemini", shipped["Generation:Order"]);
         Assert.Equal("20", shipped["Generation:AttemptTimeoutSeconds"]);
         Assert.Null(shipped["ConnectionStrings:Postgres"]);
-        Assert.Null(shipped[GenerationSettings.ApiKeyKey]);
-        Assert.Null(shipped[GenerationSettings.WorkspaceKey]);
+        Assert.Null(shipped[GenerationSettings.DeepSeekKeyName]);
+        Assert.Null(shipped[GenerationSettings.GeminiKeyName]);
     }
 
     [Fact]
     public void The_generation_order_and_deadline_are_read()
     {
         var generation = Read().Generation;
-        Assert.Equal(["deepseek-modelstudio", "qwen"], generation.Order);
+        Assert.Equal(["deepseek", "gemini"], generation.Order);
         Assert.Equal(TimeSpan.FromSeconds(20), generation.AttemptTimeout);
     }
 
@@ -77,17 +77,21 @@ public class RecommendationSettingsTests
     {
         var generation = Read().Generation;
         Assert.False(generation.HasKeys);
-        Assert.Null(generation.ApiKey);
+        Assert.Equal((null, null), (generation.DeepSeekApiKey, generation.GeminiApiKey));
     }
 
     [Fact]
     public void Keys_are_read_from_the_environment_names_and_never_printed()
     {
-        var generation = Read((GenerationSettings.ApiKeyKey, "sk-secret-value"), (GenerationSettings.WorkspaceKey, "ws-abc123")).Generation;
+        (string, string?)[] keys = [(GenerationSettings.DeepSeekKeyName, "sk-deepseek-secret"), (GenerationSettings.GeminiKeyName, "gemini-secret")];
+        var generation = Read(keys).Generation;
         Assert.True(generation.HasKeys);
-        Assert.Equal(("sk-secret-value", "ws-abc123"), (generation.ApiKey, generation.WorkspaceId));
-        Assert.DoesNotContain("sk-secret-value", generation.ToString());
-        Assert.DoesNotContain("sk-secret-value", Read((GenerationSettings.ApiKeyKey, "sk-secret-value"), (GenerationSettings.WorkspaceKey, "ws-abc123")).ToString());
+        Assert.Equal(("sk-deepseek-secret", "gemini-secret"), (generation.DeepSeekApiKey, generation.GeminiApiKey));
+        foreach (var printed in new[] { generation.ToString(), Read(keys).ToString() })
+        {
+            Assert.DoesNotContain("sk-deepseek-secret", printed);
+            Assert.DoesNotContain("gemini-secret", printed);
+        }
     }
 
     [Fact]
@@ -95,19 +99,13 @@ public class RecommendationSettingsTests
         Assert.DoesNotContain("pw-secret", Read(("ConnectionStrings:Postgres", "Host=db;Username=rag_svc;Password=pw-secret")).ToString());
 
     [Theory]
-    [InlineData(GenerationSettings.ApiKeyKey, GenerationSettings.WorkspaceKey)]
-    [InlineData(GenerationSettings.WorkspaceKey, GenerationSettings.ApiKeyKey)]
+    [InlineData(GenerationSettings.DeepSeekKeyName, GenerationSettings.GeminiKeyName)]
+    [InlineData(GenerationSettings.GeminiKeyName, GenerationSettings.DeepSeekKeyName)]
     public void One_key_without_the_other_stops_start_up(string given, string missing)
     {
-        var e = Assert.Throws<InvalidOperationException>(() => Read((given, "ws-value")));
+        var e = Assert.Throws<InvalidOperationException>(() => Read((given, "key-value")));
         Assert.Contains(missing, e.Message);
     }
-
-    [Theory]
-    [InlineData("ws/../evil")]
-    [InlineData("ws.example.com")]
-    public void A_workspace_id_that_is_not_one_host_label_stops_start_up(string workspace) =>
-        Assert.Throws<InvalidOperationException>(() => Read((GenerationSettings.ApiKeyKey, "k"), (GenerationSettings.WorkspaceKey, workspace)));
 
     [Theory]
     [InlineData("30")]   // two attempts of 30 s reach the orchestrator's 60 s
@@ -121,12 +119,14 @@ public class RecommendationSettingsTests
 
     [Fact]
     public void One_model_may_take_a_longer_deadline() =>
-        Assert.Equal(TimeSpan.FromSeconds(30), Read(("Generation:Order", "qwen"), ("Generation:AttemptTimeoutSeconds", "30")).Generation.AttemptTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(30), Read(("Generation:Order", "deepseek"), ("Generation:AttemptTimeoutSeconds", "30")).Generation.AttemptTimeout);
 
     [Theory]
     [InlineData("gpt")]
-    [InlineData("qwen,qwen")]
-    [InlineData("deepseek-modelstudio,qwen,qwen")]
+    [InlineData("qwen")]                       // the Model Studio names are no longer accepted (decision 98)
+    [InlineData("deepseek-modelstudio")]
+    [InlineData("gemini,gemini")]
+    [InlineData("deepseek,gemini,gemini")]
     [InlineData("")]
     public void An_unknown_repeated_or_too_long_order_stops_start_up(string order)
     {

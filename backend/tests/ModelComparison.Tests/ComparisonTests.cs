@@ -1,6 +1,7 @@
 // The comparison's rules with scripted models: what is shown after each outcome, that the checker only runs on an
 // answer that passed provenance, the cost ceiling, the blind rating sheet, and that the approved prompt v2 keeps the v1 safety rules.
 
+using WoundRag.Core.Chat.Agent;
 using WoundRag.Core.Composition;
 using WoundRag.Core.Generation;
 
@@ -20,6 +21,32 @@ public class ComparisonTests
             Calls++;
             return Task.FromResult(_replies.Dequeue());
         }
+    }
+
+    // A checker that offers structured verdicts, as the service's Gemini adapter does.
+    private sealed class VerdictChecker(string verdictLines) : ITextGenerator, IVerdictModel
+    {
+        public List<(string Pass, string Fail)> Asked { get; } = [];
+        public string Provider => "test";
+        public string Model => "gemini-3.8-flash";
+
+        public Task<GeneratorReply> GenerateAsync(PromptText prompt, CancellationToken ct) =>
+            throw new InvalidOperationException("a verdict checker was asked for plain text");
+
+        public Task<ChatReply> VerdictsAsync(PromptText prompt, string pass, string fail, CancellationToken ct)
+        {
+            Asked.Add((pass, fail));
+            return Task.FromResult(new ChatReply(ReplyStatus.Ok, Text: verdictLines, InputTokens: 500, OutputTokens: 20));
+        }
+    }
+
+    [Fact]
+    public async Task A_verdict_checker_is_asked_for_structured_support_verdicts()
+    {
+        var checker = new VerdictChecker("1 SUPPORTED\n2 SUPPORTED\n");
+        var record = (await new Comparison(new Ledger(5)).RunAsync(Setup(new Scripted("deepseek-flash", Ok(Good)), checker), Case, 1, "v1", CancellationToken.None))!;
+        Assert.Equal((CheckerOutcomes.Passed, GenerationModes.Generated), (record.CheckerOutcome, record.FinalMode));
+        Assert.Equal([("SUPPORTED", "UNSUPPORTED")], checker.Asked);
     }
 
     private static readonly CasePrompt Case = new("case-x", "Findings: test.",

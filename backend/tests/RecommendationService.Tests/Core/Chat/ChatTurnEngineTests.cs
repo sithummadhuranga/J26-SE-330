@@ -208,6 +208,34 @@ public class ChatTurnEngineTests
             turn.Calls.Select(c => c.Purpose));
     }
 
+    // Option A (14 Dec 2026): a checker that offers structured verdicts is asked for them for both checks; the lines it
+    // returns are read by the same strict readers.
+    [Fact]
+    public async Task A_verdict_model_is_asked_for_structured_verdicts_for_the_support_and_translation_checks()
+    {
+        var a = A(Text("- point [S1]"), Text("- සිංහල වාක්‍යය [S1]"));
+        var v = new ScriptedVerdictModel(Text("1 SUPPORTED\n"), Text("1 SAME\n"));
+
+        var turn = await new ChatTurnEngine([a, v]).RunAsync(Input("ඊළඟට කුමක්ද?"), Pack(), NoSearch, Ct);
+
+        Assert.Equal((ChatOutcome.Answered, ChatLanguage.Sinhala), (turn.Outcome, turn.ShownLanguage));
+        Assert.Equal([(AnswerVerification.Supported, AnswerVerification.Unsupported), (AnswerVerification.Same, AnswerVerification.Different)], v.Asked);
+        Assert.Equal([(ChatPurpose.Verify, "verdict-model"), (ChatPurpose.VerifyTranslation, "verdict-model")],
+            turn.Calls.Where(c => c.Purpose != ChatPurpose.Answer && c.Purpose != ChatPurpose.Translate).Select(c => (c.Purpose, c.RequestedModel)));
+    }
+
+    [Theory]
+    [InlineData("1. SUPPORTED")]
+    [InlineData("[{\"number\":1,\"verdict\":\"SUPPORTED\",\"note\":\"x\"}]")]
+    [InlineData("")]
+    public async Task Malformed_structured_verdicts_still_block(string verdicts)
+    {
+        var turn = await new ChatTurnEngine([A(Text("- point [S1]")), new ScriptedVerdictModel(Text(verdicts))]).RunAsync(Input(), Pack(), NoSearch, Ct);
+
+        Assert.Equal(ChatOutcome.Blocked, turn.Outcome);
+        Assert.StartsWith("verifier: ", turn.Problem, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_translation_that_breaks_the_structure_falls_back_to_the_verified_English()
     {

@@ -9,7 +9,7 @@ builder.Services.AddRecommendationService(settings);
 
 var app = builder.Build();
 if (!settings.Generation.HasKeys)
-    app.Logger.LogWarning("{ApiKey} and {Workspace} are not set: every answer will be extractive.", GenerationSettings.ApiKeyKey, GenerationSettings.WorkspaceKey);
+    app.Logger.LogWarning("{DeepSeekKey} and {GeminiKey} are not set: every answer will be extractive.", GenerationSettings.DeepSeekKeyName, GenerationSettings.GeminiKeyName);
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapRecommendationsEndpoint();
 app.MapFiguresEndpoint();

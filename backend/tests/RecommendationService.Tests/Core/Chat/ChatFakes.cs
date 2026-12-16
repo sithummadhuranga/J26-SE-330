@@ -2,6 +2,7 @@
 // that counts calls, and a search that returns fixed passages and records what it was asked. No network.
 
 using WoundRag.Core.Chat.Agent;
+using WoundRag.Core.Generation;
 
 namespace RecommendationService.Tests.Core.Chat;
 
@@ -19,6 +20,26 @@ internal sealed class ScriptedModel(params ChatReply[] replies) : IChatModel
         Received.Add([.. messages]);
         OfferedToolCounts.Add(tools.Count);
         if (_replies.Count == 0) throw new InvalidOperationException($"{Model} was called more often than scripted");
+        return Task.FromResult(_replies.Dequeue());
+    }
+}
+
+// A checker that offers structured verdicts (IVerdictModel), as Gemini does: records each check's verdict words and
+// replays scripted verdict replies. Asked for anything else, it fails the test.
+internal sealed class ScriptedVerdictModel(params ChatReply[] replies) : IChatModel, IVerdictModel
+{
+    private readonly Queue<ChatReply> _replies = new(replies);
+
+    public string Provider { get; init; } = "verdict-provider";
+    public string Model { get; init; } = "verdict-model";
+    public List<(string Pass, string Fail)> Asked { get; } = [];
+
+    public Task<ChatReply> CompleteAsync(IReadOnlyList<ChatMessage> messages, IReadOnlyList<ToolDefinition> tools, CancellationToken ct) =>
+        throw new InvalidOperationException("a verdict model was asked as a plain chat model");
+
+    public Task<ChatReply> VerdictsAsync(PromptText prompt, string pass, string fail, CancellationToken ct)
+    {
+        Asked.Add((pass, fail));
         return Task.FromResult(_replies.Dequeue());
     }
 }

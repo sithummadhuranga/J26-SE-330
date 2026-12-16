@@ -41,6 +41,11 @@ public static class AnswerVerification
         <number> DIFFERENT
         """;
 
+    public const string Supported = "SUPPORTED";
+    public const string Unsupported = "UNSUPPORTED";
+    public const string Same = "SAME";
+    public const string Different = "DIFFERENT";
+
     private static readonly Regex VerdictLine = new(@"^(\d+)\s+([A-Z]+)$", RegexOptions.CultureInvariant);
 
     public static PromptText SupportPrompt(IReadOnlyList<AnswerItem> statements, IReadOnlyDictionary<string, string> passages)
@@ -68,9 +73,9 @@ public static class AnswerVerification
         return new PromptText(EquivalenceInstructions, user.ToString());
     }
 
-    public static Verdict ReadSupport(string text, int count) => Read(text, count, "SUPPORTED", "UNSUPPORTED", "unsupported");
+    public static Verdict ReadSupport(string text, int count) => Read(text, count, Supported, Unsupported, "unsupported");
 
-    public static Verdict ReadEquivalence(string text, int count) => Read(text, count, "SAME", "DIFFERENT", "different");
+    public static Verdict ReadEquivalence(string text, int count) => Read(text, count, Same, Different, "different");
 
     public static string WithTags(AnswerItem item) => item.Text + " " + string.Concat(item.Cite.Select(t => $"[{t}]"));
 
