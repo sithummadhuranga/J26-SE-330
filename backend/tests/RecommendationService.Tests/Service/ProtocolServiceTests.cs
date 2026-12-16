@@ -29,8 +29,16 @@ public class ProtocolServiceTests
     private static readonly SectionPlacement Sections = Placement(("A-R01", "management"), ("A-R02", "contraindications"));
 
     private static Task<ComposedProtocol> Compose(InMemoryProtocolStore store, CaseOutcome outcome, params ITextGenerator[] models) =>
-        new ProtocolService(store, store, new GenerationChain(models), Sections)
+        new ProtocolService(store, store, new GenerationChain(models), new ProtocolCheck(models, enabled: false), Sections)
             .ComposeAsync(InMemoryCorpus.Frozen("T1"), Input, outcome, CancellationToken.None);
+
+    // The scripted writer with the support check on and the given checker.
+    private static Task<ComposedProtocol> ComposeChecked(ITextGenerator checker, ScriptedWriter? writer = null)
+    {
+        writer ??= new ScriptedWriter();
+        return new ProtocolService(Store(), Store(), new GenerationChain([writer]), new ProtocolCheck([writer, checker], enabled: true), Sections)
+            .ComposeAsync(InMemoryCorpus.Frozen("T1"), Input, Outcome(["A-R01", "A-R02"]), CancellationToken.None);
+    }
 
     [Fact]
     public async Task Without_a_model_the_passages_themselves_are_served()
@@ -66,6 +74,47 @@ public class ProtocolServiceTests
         Assert.Equal(AttemptOutcomes.ProvenanceFailed, Assert.Single(composed.Generation.Attempts).Outcome);
         Assert.Empty(fallback.Prompts);
         Assert.Null(TheirValidator.Check(composed.Body, Input.CaseId, Input.Revision));
+    }
+
+    [Fact]
+    public async Task With_the_check_on_a_supported_answer_is_served_and_the_check_is_audited()
+    {
+        var checker = FixedChecker.Says("1 SUPPORTED\n2 SUPPORTED");
+        var composed = await ComposeChecked(checker);
+
+        Assert.Equal(GenerationModes.Generated, composed.Generation.Mode);
+        Assert.Null(TheirValidator.Check(composed.Body, Input.CaseId, Input.Revision));
+        Assert.Equal(["Placeholder statement [S1]", "Placeholder statement [S2]"], composed.Body["sections"]!.AsArray().Select(s => (string)s!["text"]!));
+        // The checker sees the same passage text the writer saw.
+        var user = Assert.Single(checker.Prompts).User;
+        Assert.Contains("[S1] " + Store().Passages["A-R01"].Text, user);
+        Assert.Contains("[S2] " + Store().Passages["A-R02"].Text, user);
+        var audit = composed.Body["audit"]!["check"]!;
+        Assert.Equal(("checker", "fixed-checker", "fixed-checker-v1", CheckOutcomes.Passed, 7),
+            ((string)audit["provider"]!, (string)audit["requestedModel"]!, (string)audit["reportedModel"]!, (string)audit["outcome"]!, (int)audit["latencyMs"]!));
+    }
+
+    [Fact]
+    public async Task With_the_check_on_an_unsupported_statement_serves_the_passages()
+    {
+        var composed = await ComposeChecked(FixedChecker.Says("1 SUPPORTED\n2 UNSUPPORTED"));
+
+        Assert.Equal(GenerationModes.Extractive, composed.Generation.Mode);
+        Assert.Null(TheirValidator.Check(composed.Body, Input.CaseId, Input.Revision));
+        Assert.DoesNotContain(composed.Body["sections"]!.AsArray(), s => ((string)s!["text"]!).StartsWith("Placeholder", StringComparison.Ordinal));
+        Assert.Equal(2, composed.Body["citations"]!.AsArray().Count);
+        var audit = composed.Body["audit"]!["check"]!;
+        Assert.Equal((CheckOutcomes.Blocked, "statement 2: unsupported"), ((string)audit["outcome"]!, (string)audit["problem"]!));
+        // The audit holds codes, never the checker's text.
+        Assert.DoesNotContain("UNSUPPORTED", composed.Body["audit"]!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task With_the_check_off_the_audit_shows_no_check()
+    {
+        var composed = await Compose(Store(), Outcome(["A-R01"]), new ScriptedWriter());
+        Assert.Equal(GenerationModes.Generated, composed.Generation.Mode);
+        Assert.Null(composed.Body["audit"]!["check"]);
     }
 
     [Fact]

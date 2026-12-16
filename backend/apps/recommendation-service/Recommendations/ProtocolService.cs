@@ -1,6 +1,6 @@
 // From a case's retrieval outcome to its 1.0 body (PLAN.md M8 steps 6-8): deliver and tag the admissible passages,
-// let the chain write prose from them, check it, and compose. With nothing to deliver no model is asked: there is
-// nothing to write about. Depends only on interfaces.
+// let the chain write prose from them, check its tags and, when the setting is on, its support (decision 94), and
+// compose. With nothing to deliver no model is asked: there is nothing to write about. Depends only on interfaces.
 
 using WoundRag.Core.Cases;
 using WoundRag.Core.Composition;
@@ -12,7 +12,8 @@ using WoundRag.Infrastructure.Figures;
 
 namespace RecommendationService.Recommendations;
 
-public sealed class ProtocolService(IPassageRepository passages, IFigureRepository figures, GenerationChain chain, SectionPlacement placement)
+public sealed class ProtocolService(IPassageRepository passages, IFigureRepository figures, GenerationChain chain, ProtocolCheck check,
+    SectionPlacement placement)
 {
     public async Task<ComposedProtocol> ComposeAsync(FrozenCorpus frozen, CaseInput input, CaseOutcome outcome, CancellationToken ct)
     {
@@ -34,7 +35,13 @@ public sealed class ProtocolService(IPassageRepository passages, IFigureReposito
             var tags = delivered.Select(d => d.Tag).ToHashSet(StringComparer.Ordinal);
             generation = await chain.RunAsync(prompt, text => AnswerReader.Read(text, ResponseSections.All, tags).Problem, ct);
             if (generation.Attempts.Count > 0) promptHash = prompt.Hash;
-            if (generation.Mode == GenerationModes.Generated) answer = AnswerReader.Read(generation.Text!, ResponseSections.All, tags);
+            if (generation.Mode == GenerationModes.Generated)
+            {
+                // The checker sees exactly the passage text the writer saw.
+                var read = AnswerReader.Read(generation.Text!, ResponseSections.All, tags);
+                generation = await check.ApplyAsync(generation, read, delivered.ToDictionary(d => d.Tag, d => d.Passage.Text, StringComparer.Ordinal), ct);
+                if (generation.Mode == GenerationModes.Generated) answer = read;
+            }
         }
 
         var linked = await figures.LinkedAsync(version, [.. delivered.Select(d => d.Passage.ChunkId)], ct);

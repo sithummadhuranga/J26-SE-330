@@ -6,7 +6,7 @@ namespace WoundRag.Core.Generation;
 
 public sealed class GenerationChain
 {
-    // Two attempts, so two deadlines must fit inside the orchestrator's 60 s per call.
+    // Two attempts; with the support check's call, every deadline must fit inside the orchestrator's 60 s per call.
     public const int MaxAttempts = 2;
 
     public GenerationChain(IReadOnlyList<ITextGenerator> generators)

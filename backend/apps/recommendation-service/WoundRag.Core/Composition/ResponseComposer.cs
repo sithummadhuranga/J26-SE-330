@@ -118,6 +118,17 @@ public static class ResponseComposer
             ["latencyMs"] = a.Reply.LatencyMs,
             ["usage"] = new JsonObject { ["in"] = a.Reply.InputTokens, ["out"] = a.Reply.OutputTokens, ["reasoning"] = a.Reply.ReasoningTokens },
         })),
+        // The support check (decision 94): null when it did not run, because it is off or nothing was generated.
+        ["check"] = r.Generation.Check is not { } check ? null : new JsonObject
+        {
+            ["provider"] = check.Provider,
+            ["requestedModel"] = check.RequestedModel,
+            ["reportedModel"] = check.Reply.ReportedModel,
+            ["outcome"] = check.Outcome,
+            ["problem"] = check.Problem,
+            ["latencyMs"] = check.Reply.LatencyMs,
+            ["usage"] = new JsonObject { ["in"] = check.Reply.InputTokens, ["out"] = check.Reply.OutputTokens, ["reasoning"] = check.Reply.ReasoningTokens },
+        },
         ["alert"] = r.Generation.Alert,
         ["embeddingModel"] = $"{r.Corpus.EmbeddingModel}@{r.Corpus.EmbeddingDimensions}",
         ["rerank"] = new JsonObject { ["model"] = r.Corpus.RerankerModel, ["mode"] = r.Outcome.RerankMode, ["instructHash"] = r.Corpus.InstructHash },

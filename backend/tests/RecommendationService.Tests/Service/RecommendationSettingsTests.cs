@@ -13,7 +13,8 @@ public class RecommendationSettingsTests
         ["ConnectionStrings:Postgres"] = "Host=db;Database=cdss;Username=rag_svc",
         ["Recommendation:CorpusVersion"] = "iwgdf-2023.r3",
         ["Generation:Order"] = "deepseek,gemini",
-        ["Generation:AttemptTimeoutSeconds"] = "20",
+        ["Generation:AttemptTimeoutSeconds"] = "18",
+        ["Generation:ProtocolCheck"] = "true",
     };
 
     // Valid settings with some keys changed; a null value removes the key.
@@ -58,18 +59,21 @@ public class RecommendationSettingsTests
         var shipped = Shipped();
         Assert.Equal("iwgdf-2023.r3", shipped["Recommendation:CorpusVersion"]);
         Assert.Equal("deepseek,gemini", shipped["Generation:Order"]);
-        Assert.Equal("20", shipped["Generation:AttemptTimeoutSeconds"]);
+        Assert.Equal("18", shipped["Generation:AttemptTimeoutSeconds"]);
+        Assert.Equal("True", shipped["Generation:ProtocolCheck"]);
         Assert.Null(shipped["ConnectionStrings:Postgres"]);
         Assert.Null(shipped[GenerationSettings.DeepSeekKeyName]);
         Assert.Null(shipped[GenerationSettings.GeminiKeyName]);
     }
 
     [Fact]
-    public void The_generation_order_and_deadline_are_read()
+    public void The_generation_order_deadline_and_check_are_read()
     {
         var generation = Read().Generation;
         Assert.Equal(["deepseek", "gemini"], generation.Order);
-        Assert.Equal(TimeSpan.FromSeconds(20), generation.AttemptTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(18), generation.AttemptTimeout);
+        Assert.True(generation.ProtocolCheck);
+        Assert.Contains("ProtocolCheck = True", generation.ToString());
     }
 
     [Fact]
@@ -108,7 +112,8 @@ public class RecommendationSettingsTests
     }
 
     [Theory]
-    [InlineData("30")]   // two attempts of 30 s reach the orchestrator's 60 s
+    [InlineData("20")]   // two writers and the checker at 20 s reach the orchestrator's 60 s
+    [InlineData("30")]
     [InlineData("0")]
     [InlineData("soon")]
     public void A_deadline_that_does_not_fit_the_orchestrators_60_seconds_stops_start_up(string seconds)
@@ -118,8 +123,30 @@ public class RecommendationSettingsTests
     }
 
     [Fact]
-    public void One_model_may_take_a_longer_deadline() =>
-        Assert.Equal(TimeSpan.FromSeconds(30), Read(("Generation:Order", "deepseek"), ("Generation:AttemptTimeoutSeconds", "30")).Generation.AttemptTimeout);
+    public void Without_the_check_two_writers_may_take_20_seconds_each() =>
+        Assert.Equal(TimeSpan.FromSeconds(20), Read(("Generation:ProtocolCheck", "false"), ("Generation:AttemptTimeoutSeconds", "20")).Generation.AttemptTimeout);
+
+    [Fact]
+    public void One_model_without_the_check_may_take_a_longer_deadline() =>
+        Assert.Equal(TimeSpan.FromSeconds(30), Read(("Generation:Order", "deepseek"), ("Generation:ProtocolCheck", "false"),
+            ("Generation:AttemptTimeoutSeconds", "30")).Generation.AttemptTimeout);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("yes")]
+    [InlineData("")]
+    public void A_missing_or_unreadable_check_setting_stops_start_up(string? value)
+    {
+        var e = Assert.Throws<InvalidOperationException>(() => Read(("Generation:ProtocolCheck", value)));
+        Assert.Contains("Generation:ProtocolCheck", e.Message);
+    }
+
+    [Fact]
+    public void The_check_with_one_model_stops_start_up_because_a_model_cannot_check_itself()
+    {
+        var e = Assert.Throws<InvalidOperationException>(() => Read(("Generation:Order", "deepseek")));
+        Assert.Contains("Generation:ProtocolCheck", e.Message);
+    }
 
     [Theory]
     [InlineData("gpt")]

@@ -49,7 +49,8 @@ public sealed class FixtureResponseTests : IDisposable
         var outcome = await new CaseRetrievalService(corpus, new PostgresGuidelineRetrieval(_db), new PostgresRerankScoreRepository(_db))
             .RunAsync(frozen, input, CancellationToken.None);
         var composed = await new ProtocolService(new PostgresPassageRepository(_db), new PostgresFigureRepository(_db),
-                new GenerationChain(model is null ? [] : [model]), SectionPlacementFile.Load())
+                new GenerationChain(model is null ? [] : [model]),
+                new ProtocolCheck(model is null ? [] : [model], enabled: false), SectionPlacementFile.Load())
             .ComposeAsync(frozen, input, outcome, CancellationToken.None);
         return new Answered(input, outcome, composed.Body);
     }

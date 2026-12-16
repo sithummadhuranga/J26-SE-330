@@ -48,7 +48,7 @@ public class RecommendationUseCaseTests
         public ScriptedWriter Writer { get; } = new();
         public RecommendationUseCase UseCase { get; }
 
-        public World()
+        public World(ITextGenerator? checker = null)
         {
             Corpus.Loaded = InMemoryCorpus.Frozen("T1");
             Corpus.Queries.Add(new StoredQuery("T1", "q1", QueryFilters.Default));
@@ -58,8 +58,8 @@ public class RecommendationUseCaseTests
             foreach (var p in new[] { Recommendation("A-R01"), Recommendation("P-R01") }) Store.Passages[p.ChunkId] = p;
 
             var settings = new RecommendationSettings("Host=unused", InMemoryCorpus.Version,
-                new GenerationSettings(["deepseek"], TimeSpan.FromSeconds(20), null, null));
-            var protocol = new ProtocolService(Store, Store, new GenerationChain([Writer]), Placement(("A-R01", "management"), ("P-R01", "management")));
+                new GenerationSettings(["deepseek"], TimeSpan.FromSeconds(20), false, null, null));
+            var protocol = new ProtocolService(Store, Store, new GenerationChain([Writer]), (checker is null ? new ProtocolCheck([Writer], enabled: false) : new ProtocolCheck([Writer, checker], enabled: true)), Placement(("A-R01", "management"), ("P-R01", "management")));
             UseCase = new RecommendationUseCase(RequestReaderTests.Reader, Check, Corpus, new CaseRetrievalService(Corpus, Corpus, Corpus),
                 protocol, Requests, settings, new FixedClock(new DateTimeOffset(2026, 10, 18, 12, 0, 0, TimeSpan.Zero)));
         }
@@ -87,6 +87,23 @@ public class RecommendationUseCaseTests
         Assert.Equal(["S1", "S2"], saved.Citations.Select(c => c.Tag));
         Assert.Equal(["generation_attempt", "response"], saved.Audit.Select(a => a.EventType));
         Assert.Equal(new DateTimeOffset(2026, 10, 18, 12, 0, 0, TimeSpan.Zero), saved.ReceivedAt);
+    }
+
+    [Fact]
+    public async Task The_support_check_is_stored_as_its_own_audit_row_with_codes_only()
+    {
+        var world = new World(FixedChecker.Says("1 UNSUPPORTED"));
+        var r = await world.Send(Request());
+
+        Assert.Equal(200, r.Status);
+        var saved = Assert.Single(world.Requests.Saved);
+        Assert.Equal(GenerationModes.Extractive, saved.Mode);
+        Assert.Equal(["generation_attempt", "support_check", "response"], saved.Audit.Select(a => a.EventType));
+        var check = saved.Audit[1];
+        Assert.Equal(("checker", "fixed-checker", "fixed-checker-v1", (int?)null, CheckOutcomes.Blocked, 30, 4, 7),
+            (check.Provider, check.RequestedModel, check.ReturnedModel, check.Attempt, check.Outcome, check.InputTokens, check.OutputTokens, check.LatencyMs));
+        Assert.Contains("\"problem\":\"statement 1: unsupported\"", check.DetailsJson);
+        Assert.DoesNotContain("UNSUPPORTED", check.DetailsJson);
     }
 
     [Fact]

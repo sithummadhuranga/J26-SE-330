@@ -52,7 +52,10 @@ public class EndpointTests
             services.AddSingleton<IPassageRepository>(Store);
             services.AddSingleton<IFigureRepository>(Store);
             services.AddSingleton<IRequestRepository>(Requests);
-            services.AddSingleton(new GenerationChain([new ScriptedWriter()]));
+            var writer = new ScriptedWriter();
+            services.AddSingleton(new GenerationChain([writer]));
+            // One scripted model cannot check itself; the check has its own tests.
+            services.AddSingleton(new ProtocolCheck([writer], enabled: false));
             services.AddSingleton(Placement(("A-R01", "management"), ("P-R01", "management")));
         }
     }

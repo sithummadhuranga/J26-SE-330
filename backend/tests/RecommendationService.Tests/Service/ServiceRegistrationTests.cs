@@ -16,7 +16,7 @@ namespace RecommendationService.Tests.Service;
 
 public class ServiceRegistrationTests
 {
-    private static readonly GenerationSettings NoKeys = new(["deepseek", "gemini"], TimeSpan.FromSeconds(20), null, null);
+    private static readonly GenerationSettings NoKeys = new(["deepseek", "gemini"], TimeSpan.FromSeconds(18), true, null, null);
 
     private static readonly RecommendationSettings Settings = new("Host=db;Database=cdss;Username=rag_svc", "iwgdf-2023.r3", NoKeys);
 
@@ -67,6 +67,22 @@ public class ServiceRegistrationTests
         Assert.Equal("low", gemini.ThinkingLevel);
         Assert.Same(chain, services.GetRequiredService<GenerationChain>());
         Assert.NotNull(services.GetRequiredService<WoundRag.Core.Chat.ChatTurnEngine>());
+    }
+
+    [Fact]
+    public void The_support_check_uses_the_chains_models_and_follows_the_setting()
+    {
+        var withKeys = Settings with { Generation = NoKeys with { DeepSeekApiKey = "k1", GeminiApiKey = "k2" } };
+        using var services = new ServiceCollection().AddRecommendationService(withKeys).BuildServiceProvider();
+        var check = services.GetRequiredService<WoundRag.Core.Generation.ProtocolCheck>();
+        Assert.True(check.Enabled);
+        Assert.Same(services.GetRequiredService<GenerationChain>().Generators, check.Models);
+        Assert.IsType<GeminiGenerator>(check.CheckerFor("deepseek"));
+        Assert.IsType<DeepSeekGenerator>(check.CheckerFor("google-gemini"));
+
+        var off = withKeys with { Generation = withKeys.Generation with { ProtocolCheck = false } };
+        using var offServices = new ServiceCollection().AddRecommendationService(off).BuildServiceProvider();
+        Assert.False(offServices.GetRequiredService<WoundRag.Core.Generation.ProtocolCheck>().Enabled);
     }
 
     [Fact]

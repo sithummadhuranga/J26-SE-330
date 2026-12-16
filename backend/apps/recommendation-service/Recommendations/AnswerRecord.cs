@@ -28,6 +28,15 @@ public static class AnswerRecord
                 reasoningTokens = a.Reply.ReasoningTokens,
                 reasoningReturned = a.Reply.ReasoningReturned,
             }))).ToList();
+        // The support check, when it ran (decision 94): outcome, the reader's first problem, never the text.
+        if (composed.Generation.Check is { } check)
+            audit.Add(new AuditRow("support_check", check.Provider, check.RequestedModel, check.Reply.ReportedModel, null, check.Outcome,
+                check.Reply.InputTokens, check.Reply.OutputTokens, check.Reply.LatencyMs, JsonSerializer.Serialize(new
+                {
+                    problem = check.Problem,
+                    reasoningTokens = check.Reply.ReasoningTokens,
+                    reasoningReturned = check.Reply.ReasoningReturned,
+                })));
         audit.Add(new AuditRow("response", null, null, null, null, composed.Generation.Mode, null, null, null, JsonSerializer.Serialize(new
         {
             retrievalMode = outcome.RetrievalMode,

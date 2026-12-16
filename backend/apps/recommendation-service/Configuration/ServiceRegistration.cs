@@ -38,6 +38,8 @@ public static class ServiceRegistration
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
             .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         services.AddSingleton(sp => new GenerationChain(Generators(sp, settings.Generation)));
+        // The protocol's support check uses the same models: the one that did not write checks (decision 94).
+        services.AddSingleton(sp => new ProtocolCheck(sp.GetRequiredService<GenerationChain>().Generators, settings.Generation.ProtocolCheck));
 
         // Only a confirmed placement for the served version is used; anything else stops start-up (decision 37).
         var placement = SectionPlacementFile.Load();
