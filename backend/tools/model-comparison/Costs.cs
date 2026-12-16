@@ -41,8 +41,8 @@ public sealed class Ledger(decimal ceilingUsd)
 
     public decimal Spent { get; private set; }
 
-    public static decimal Estimate(string model, int promptCharacters) =>
-        Prices.Cost(model, promptCharacters / 3 + 1, 0, AssumedOutputTokens, 0);
+    public static decimal Estimate(string model, int promptCharacters, int assumedOutputTokens = AssumedOutputTokens) =>
+        Prices.Cost(model, promptCharacters / 3 + 1, 0, assumedOutputTokens, 0);
 
     public bool Allows(decimal estimate) => Spent + estimate <= ceilingUsd;
 

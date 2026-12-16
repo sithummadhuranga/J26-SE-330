@@ -6,14 +6,15 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using WoundRag.Core.Chat.Agent;
 using WoundRag.Core.Generation;
 
 namespace ModelComparison.Clients;
 
 // responseSchema: when set (Gemini as the support checker, decision of 14 Dec 2026, option A), Google enforces JSON of
 // that shape; GeminiVerdicts turns it into the strict verdict lines the unchanged reader expects.
-public sealed class GeminiGenerator(HttpClient http, string model, string thinkingLevel, string apiKey, TimeSpan timeout,
-    JsonObject? responseSchema = null) : ITextGenerator
+public sealed partial class GeminiGenerator(HttpClient http, string model, string thinkingLevel, string apiKey, TimeSpan timeout,
+    JsonObject? responseSchema = null) : ITextGenerator, IChatModel
 {
     public const string Endpoint = "https://generativelanguage.googleapis.com/v1beta/models/";
 

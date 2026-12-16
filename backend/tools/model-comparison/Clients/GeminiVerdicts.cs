@@ -20,7 +20,19 @@ public static class GeminiVerdicts
         order, with the statement's number and its verdict.
         """;
 
-    public static JsonObject SupportSchema() => new()
+    // The same note for the translation check, which numbers pairs, not statements.
+    public const string EquivalenceJsonNote = """
+
+        Give the answer as the JSON array the response schema defines: one item per pair, in order,
+        with the pair's number and its verdict.
+        """;
+
+    public static JsonObject SupportSchema() => Schema("SUPPORTED", "UNSUPPORTED");
+
+    // The chat's translation check (AnswerVerification.EquivalenceInstructions) answers SAME or DIFFERENT.
+    public static JsonObject EquivalenceSchema() => Schema("SAME", "DIFFERENT");
+
+    private static JsonObject Schema(string pass, string fail) => new()
     {
         ["type"] = "ARRAY",
         ["items"] = new JsonObject
@@ -29,7 +41,7 @@ public static class GeminiVerdicts
             ["properties"] = new JsonObject
             {
                 ["number"] = new JsonObject { ["type"] = "INTEGER" },
-                ["verdict"] = new JsonObject { ["type"] = "STRING", ["enum"] = new JsonArray("SUPPORTED", "UNSUPPORTED") },
+                ["verdict"] = new JsonObject { ["type"] = "STRING", ["enum"] = new JsonArray(pass, fail) },
             },
             ["required"] = new JsonArray("number", "verdict"),
             ["propertyOrdering"] = new JsonArray("number", "verdict"),

@@ -5,11 +5,12 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using WoundRag.Core.Chat.Agent;
 using WoundRag.Core.Generation;
 
 namespace ModelComparison.Clients;
 
-public sealed class DeepSeekGenerator(HttpClient http, string model, string apiKey, TimeSpan timeout) : ITextGenerator
+public sealed partial class DeepSeekGenerator(HttpClient http, string model, string apiKey, TimeSpan timeout) : ITextGenerator, IChatModel
 {
     public const string Endpoint = "https://api.deepseek.com/chat/completions";
 

@@ -6,7 +6,9 @@ using Npgsql;
 using RecommendationService.Contract;
 using RecommendationService.Recommendations;
 using WoundRag.Core.Composition;
+using WoundRag.Core.Gating;
 using WoundRag.Core.Generation;
+using WoundRag.Infrastructure;
 using WoundRag.Core.Retrieval;
 using WoundRag.Infrastructure.Composition;
 using WoundRag.Infrastructure.Corpus;
@@ -14,7 +16,10 @@ using WoundRag.Infrastructure.Retrieval;
 
 namespace ModelComparison;
 
-public sealed record CasePrompt(string Case, string Findings, IReadOnlyList<DeliveredPassage> Delivered, IReadOnlyList<PromptSection> Sections)
+// Session is what a follow-up chat on this case's answer would hold (AnswerRecord's ChatContext and citations); null
+// in tests that only need the protocol prompt.
+public sealed record CasePrompt(string Case, string Findings, IReadOnlyList<DeliveredPassage> Delivered, IReadOnlyList<PromptSection> Sections,
+    ChatSessionContext? Session = null)
 {
     public IReadOnlySet<string> Tags => Delivered.Select(d => d.Tag).ToHashSet(StringComparer.Ordinal);
 
@@ -28,6 +33,9 @@ public sealed record CasePrompt(string Case, string Findings, IReadOnlyList<Deli
         _ => throw new ArgumentException($"unknown prompt version '{version}'", nameof(version)),
     };
 }
+
+public sealed record ChatSessionContext(CorpusInfo Corpus, IReadOnlyList<string> Observed, IReadOnlyList<string> Withheld,
+    IReadOnlyDictionary<string, string>? Values);
 
 public sealed class CasePrompts(NpgsqlDataSource db, string corpusVersion)
 {
@@ -49,6 +57,9 @@ public sealed class CasePrompts(NpgsqlDataSource db, string corpusVersion)
         var stored = await new PostgresPassageRepository(db).PassagesAsync(corpusVersion, ids, ct);
         var delivered = Delivery.Deliver(outcome, stored, placement);
         var findings = FindingsSummary.Build(QuerySlots.For(input.Clinical, outcome.Trajectory), frozen.StalledRule);
-        return new CasePrompt(Path.GetFileNameWithoutExtension(casePath), findings, delivered, Delivery.PromptSections(delivered));
+        // As AnswerRecord stores it for the chat: gateable observed fields, the refused fields, the values.
+        var session = new ChatSessionContext(frozen.Info, [.. GateFields.Gateable.Where(outcome.Observed.Contains)],
+            [.. outcome.Gate.Refusals.Select(r => r.MissingField)], outcome.Values);
+        return new CasePrompt(Path.GetFileNameWithoutExtension(casePath), findings, delivered, Delivery.PromptSections(delivered), session);
     }
 }
