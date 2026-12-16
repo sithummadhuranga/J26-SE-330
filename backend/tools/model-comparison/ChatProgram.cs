@@ -29,9 +29,10 @@ internal static class ChatProgram
         var questions = (options.Questions ?? [.. ChatQuestions.All.Select(q => q.Id)])
             .Select(id => ChatQuestions.All.SingleOrDefault(q => q.Id == id) ?? throw new ArgumentException($"unknown question '{id}'")).ToList();
 
-        var turns = cases.Count * questions.Count * setups.Count * options.Runs;
-        var estimate = (from c in cases from q in questions from s in setups select ChatComparison.Estimate(s, c, q)).Sum() * options.Runs;
-        Console.WriteLine($"Chat: {cases.Count} cases x {questions.Count} questions x {setups.Count} setups x {options.Runs} runs = {turns} turns.");
+        var prompts = options.ChatPrompts ?? [ChatPromptVersions.V1];
+        var turns = cases.Count * questions.Count * setups.Count * prompts.Count * options.Runs;
+        var estimate = (from c in cases from q in questions from s in setups from p in prompts select ChatComparison.Estimate(s, c, q, p)).Sum() * options.Runs;
+        Console.WriteLine($"Chat: {cases.Count} cases x {questions.Count} questions x {setups.Count} setups x {prompts.Count} chat prompts x {options.Runs} runs = {turns} turns.");
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"Worst-case estimate (every turn using all 4 answering calls, at the higher listed prices) US${estimate:0.00}; ceiling US${options.Ceiling:0.00}."));
         if (options.DryRun) return;
@@ -39,10 +40,11 @@ internal static class ChatProgram
         var ledger = new Ledger(options.Ceiling);
         var comparison = new ChatComparison(db, ledger);
         var runs = new List<ChatRunRecord>();
-        var order = from c in cases from run in Enumerable.Range(1, options.Runs) from q in questions from s in setups select (c, run, q, s);
-        foreach (var (c, run, q, s) in order)
+        // Case by case, both prompts side by side, so a stop at the ceiling leaves a like-for-like comparison.
+        var order = from c in cases from run in Enumerable.Range(1, options.Runs) from q in questions from s in setups from p in prompts select (c, run, q, s, p);
+        foreach (var (c, run, q, s, p) in order)
         {
-            var record = await comparison.RunAsync(s, c, q, run, CancellationToken.None);
+            var record = await comparison.RunAsync(s, c, q, run, CancellationToken.None, p);
             if (record is null)
             {
                 Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Stopped: the next turn could pass the ceiling (spent US${ledger.Spent:0.0000})."));
@@ -50,7 +52,7 @@ internal static class ChatProgram
             }
             runs.Add(record);
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"  {c.Case} {q.Id} {s.Name} #{run}: {record.Outcome}{(record.Problem is null ? "" : $" ({record.Problem})")}, "
+                $"  {c.Case} {q.Id} {s.Name} {p} #{run}: {record.Outcome}{(record.Problem is null ? "" : $" ({record.Problem})")}, "
                 + $"{record.English.Count} statements, shown {record.ShownLanguage}{(record.TranslationProblem is null ? "" : $" ({record.TranslationProblem})")}, "
                 + $"{record.Calls.Count} calls, {record.Searches} searches, {record.TurnLatencyMs} ms; spent US${ledger.Spent:0.0000}"));
         }

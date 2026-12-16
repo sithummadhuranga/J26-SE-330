@@ -28,10 +28,23 @@ public sealed record ChatCallRecord(string Purpose, string Model, string Status,
     int OutputTokens, int ReasoningTokens, int LatencyMs, decimal CostUsd, string? Text = null);
 
 public sealed record ChatRunRecord(
-    string Setup, string Case, string QuestionId, string QuestionKind, string Question, int Run,
+    string Setup, string ChatPrompt, string Case, string QuestionId, string QuestionKind, string Question, int Run,
     string Outcome, string? Problem, string? AnsweredBy, string Language, string ShownLanguage, string? TranslationProblem,
     IReadOnlyList<AnswerItem> English, IReadOnlyList<AnswerItem> Shown, IReadOnlyDictionary<string, string> CitedPassages,
     int Searches, int NewPassages, int TurnLatencyMs, IReadOnlyList<ChatCallRecord> Calls, decimal CostUsd);
+
+public static class ChatPromptVersions
+{
+    public const string V1 = "v1";
+    public const string V2 = "v2";
+
+    public static string Instructions(string version) => version switch
+    {
+        V1 => ChatPrompt.InstructionsV1,
+        V2 => ChatPrompt.Instructions,
+        _ => throw new ArgumentException($"unknown chat prompt '{version}'", nameof(version)),
+    };
+}
 
 public static class ChatQuestions
 {
@@ -60,9 +73,9 @@ public sealed class ChatComparison(NpgsqlDataSource db, Ledger ledger)
 
     // Worst case for one turn: AgentLoop.MaxToolCalls + 1 answering calls whose prompt grows by up to MaxToolCalls x
     // MaxResults passages, the support check, and for Sinhala or Tamil the translation and its check.
-    public static decimal Estimate(ChatSetup setup, CasePrompt c, ChatQuestion q)
+    public static decimal Estimate(ChatSetup setup, CasePrompt c, ChatQuestion q, string prompt = ChatPromptVersions.V1)
     {
-        var start = ChatPrompt.Build(c.Findings, Pack(c).All, [], q.Text).Sum(m => m.Content?.Length ?? 0);
+        var start = ChatPrompt.Build(c.Findings, Pack(c).All, [], q.Text, ChatPromptVersions.Instructions(prompt)).Sum(m => m.Content?.Length ?? 0);
         var grown = start + AgentLoop.MaxToolCalls * GuidelineSearchTool.MaxResults * 1500;
         var checkChars = grown / 2;
         var answering = (AgentLoop.MaxToolCalls + 1) * Ledger.Estimate(setup.Answering.Model, grown, AssumedChatOutputTokens);
@@ -73,16 +86,17 @@ public sealed class ChatComparison(NpgsqlDataSource db, Ledger ledger)
         return answering + checks;
     }
 
-    public async Task<ChatRunRecord?> RunAsync(ChatSetup setup, CasePrompt c, ChatQuestion q, int run, CancellationToken ct)
+    public async Task<ChatRunRecord?> RunAsync(ChatSetup setup, CasePrompt c, ChatQuestion q, int run, CancellationToken ct,
+        string prompt = ChatPromptVersions.V1)
     {
-        if (!ledger.Allows(Estimate(setup, c, q))) return null;
+        if (!ledger.Allows(Estimate(setup, c, q, prompt))) return null;
         var session = c.Session ?? throw new InvalidOperationException($"{c.Case} has no chat session context");
 
         var pack = Pack(c);
         var search = new SessionGuidelineSearch(new PostgresChatRepository(db), session.Corpus, session.Observed, session.Values);
         var input = new ChatTurnInput(q.Text, ChatLanguage.Auto, c.Findings, session.Withheld, []);
         var clock = Stopwatch.StartNew();
-        var turn = await new ChatTurnEngine([setup.Answering, setup.Verifying]).RunAsync(input, pack, search, ct);
+        var turn = await new ChatTurnEngine([setup.Answering, setup.Verifying], ChatPromptVersions.Instructions(prompt)).RunAsync(input, pack, search, ct);
         var latency = (int)clock.ElapsedMilliseconds;
 
         var calls = turn.Calls.Select(call =>
@@ -100,7 +114,7 @@ public sealed class ChatComparison(NpgsqlDataSource db, Ledger ledger)
         var cited = turn.English.SelectMany(a => a.Cite).Distinct(StringComparer.Ordinal)
             .ToDictionary(t => t, t => texts.TryGetValue(t, out var text) ? text : "(not in the pack)", StringComparer.Ordinal);
 
-        return new ChatRunRecord(setup.Name, c.Case, q.Id, q.Kind, q.Text, run, turn.Outcome, turn.Problem, turn.AnsweredBy, turn.Language,
+        return new ChatRunRecord(setup.Name, prompt, c.Case, q.Id, q.Kind, q.Text, run, turn.Outcome, turn.Problem, turn.AnsweredBy, turn.Language,
             turn.ShownLanguage, turn.TranslationProblem, turn.English, turn.Shown, cited, turn.Searches.Count, turn.NewEvidence.Count,
             latency, calls, total);
     }

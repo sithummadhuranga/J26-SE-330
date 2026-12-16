@@ -96,4 +96,44 @@ public class ChatPromptTests
         Assert.Equal(a[0].Content, b[0].Content);
         Assert.NotEqual(ChatPrompt.Hash(a), ChatPrompt.Hash(b));
     }
+
+    // Chat prompt v2 (in use since 16 Dec 2026) and v1 (the comparison's baseline) are pinned by hash.
+    [Fact]
+    public void The_instructions_are_the_approved_v2_text_and_v1_is_kept_unchanged()
+    {
+        static string Sha(string text) =>
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+        Assert.Equal("df9e9d3d62152481b988f4a897eccbd33a6af901bb157c53de6f1e0c33d740f6", Sha(ChatPrompt.Instructions));
+        Assert.Equal("9bea300229787c52f6dbd322ba6f94b679d4d6d8f991b998f1e091b45560dd42", Sha(ChatPrompt.InstructionsV1));
+        Assert.DoesNotContain("\r", ChatPrompt.Instructions);
+    }
+
+    // v2 keeps rules 1, 2 and 4-8 of v1 word for word and extends rule 3 as protocol v2.1.
+    [Fact]
+    public void V2_keeps_rules_1_to_8_and_extends_rule_3_only()
+    {
+        static string Flat(string t) => System.Text.RegularExpressions.Regex.Replace(t, @"\s+", " ");
+        static string Rule(string text, int n)
+        {
+            var start = text.IndexOf($" {n}. ", StringComparison.Ordinal);
+            var end = text.IndexOf($" {n + 1}. ", start + 1, StringComparison.Ordinal);
+            return end < 0 ? text[start..] : text[start..end];
+        }
+        var v1 = Flat(ChatPrompt.InstructionsV1);
+        var v2 = Flat(ChatPrompt.Instructions);
+        Assert.StartsWith(v1[..v1.IndexOf(" 1. ", StringComparison.Ordinal)], v2, StringComparison.Ordinal);
+        foreach (var n in new[] { 1, 2, 4, 5, 6, 7 })
+            Assert.Equal(Rule(v1, n), Rule(v2, n));
+        Assert.Contains(Rule(v1, 8).Trim(), v2, StringComparison.Ordinal);
+        Assert.StartsWith(Rule(v1, 3).TrimEnd().TrimEnd('.'), Rule(v2, 3), StringComparison.Ordinal);
+        Assert.Contains("\"We suggest not using X\" is written \"Consider not using X\", never \"Do not use X\".", v2, StringComparison.Ordinal);
+        Assert.Contains("Never leave out any other condition of the passage", v2, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_given_instructions_open_the_system_message()
+    {
+        var messages = ChatPrompt.Build(Findings, Evidence, [], "What now?", ChatPrompt.InstructionsV1);
+        Assert.StartsWith(ChatPrompt.InstructionsV1, messages[0].Content);
+    }
 }

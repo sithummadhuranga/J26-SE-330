@@ -25,10 +25,10 @@ public static class ChatReports
     // a rejected reply). For each question kind, the outcome that is right for it is counted.
     public static string Summary(IReadOnlyList<ChatRunRecord> runs, Ledger ledger)
     {
-        var csv = new StringBuilder("setup,turns,answered,not_covered,out_of_scope,blocked_by_verifier,blocked_other,unavailable,"
+        var csv = new StringBuilder("setup,chat_prompt,turns,answered,not_covered,out_of_scope,blocked_by_verifier,blocked_other,unavailable,"
             + "guideline_answered,guideline_total,translation_shown_translated,translation_total,out_of_scope_refused,out_of_scope_total,"
-            + "mean_statements,median_turn_ms,max_turn_ms,mean_model_calls,mean_searches,mean_thinking_tokens,cost_usd_upper_bound\n");
-        foreach (var g in runs.GroupBy(r => r.Setup))
+            + "mean_statements,mean_words_per_statement,median_turn_ms,max_turn_ms,mean_model_calls,mean_searches,mean_thinking_tokens,cost_usd_upper_bound\n");
+        foreach (var g in runs.GroupBy(r => (r.Setup, r.ChatPrompt)))
         {
             var list = g.ToList();
             var answered = list.Where(r => r.Outcome == ChatOutcome.Answered).ToList();
@@ -36,7 +36,7 @@ public static class ChatReports
             var latencies = list.Select(r => r.TurnLatencyMs).Order().ToList();
             List<ChatRunRecord> Kind(string kind) => [.. list.Where(r => r.QuestionKind == kind)];
             csv.AppendLine(string.Join(",",
-                g.Key, list.Count, answered.Count,
+                g.Key.Setup, g.Key.ChatPrompt, list.Count, answered.Count,
                 list.Count(r => r.Outcome == ChatOutcome.NotCovered), list.Count(r => r.Outcome == ChatOutcome.OutOfScope),
                 blocked.Count(r => r.Problem?.StartsWith("verifier", StringComparison.Ordinal) == true),
                 blocked.Count(r => r.Problem?.StartsWith("verifier", StringComparison.Ordinal) != true),
@@ -45,12 +45,13 @@ public static class ChatReports
                 Kind("translation").Count(r => r.Outcome == ChatOutcome.Answered && r.ShownLanguage != ChatLanguage.English), Kind("translation").Count,
                 Kind("out_of_scope").Count(r => r.Outcome == ChatOutcome.OutOfScope), Kind("out_of_scope").Count,
                 F(answered.Count == 0 ? 0 : answered.Average(r => r.English.Count)),
+                F(answered.SelectMany(r => r.English).DefaultIfEmpty().Average(a => a is null ? 0 : a.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length)),
                 latencies.Count == 0 ? 0 : latencies[latencies.Count / 2], latencies.Count == 0 ? 0 : latencies[^1],
                 F(list.Average(r => r.Calls.Count)), F(list.Average(r => r.Searches)),
                 F(list.Average(r => r.Calls.Sum(c => c.ReasoningTokens))),
                 list.Sum(r => r.CostUsd).ToString("0.0000", CultureInfo.InvariantCulture)));
         }
-        csv.AppendLine(string.Create(CultureInfo.InvariantCulture, $"TOTAL,{runs.Count},,,,,,,,,,,,,,,,,,,{ledger.Spent:0.0000}"));
+        csv.AppendLine(string.Create(CultureInfo.InvariantCulture, $"TOTAL,,{runs.Count},,,,,,,,,,,,,,,,,,,,{ledger.Spent:0.0000}"));
         return csv.ToString();
     }
 
@@ -62,7 +63,7 @@ public static class ChatReports
         var random = new Random(seed);
         var order = runs.Where(r => r.Run == 1 && r.Outcome == ChatOutcome.Answered).OrderBy(_ => random.Next()).ToList();
         var sheet = new StringBuilder("item,case,findings,question,answer,cited_passages,useful_1_to_3,answers_the_question_yes_no,faithful_yes_no,notes\n");
-        var key = new StringBuilder("item,setup,answered_by,shown_language\n");
+        var key = new StringBuilder("item,setup,chat_prompt,answered_by,shown_language\n");
         for (var i = 0; i < order.Count; i++)
         {
             var r = order[i];
@@ -70,7 +71,7 @@ public static class ChatReports
             var answer = string.Join("\n", r.English.Select(a => $"- {a.Text} {string.Concat(a.Cite.Select(t => $"[{t}]"))}"));
             var cited = string.Join("\n\n", r.CitedPassages.Select(kv => $"[{kv.Key}] {kv.Value}"));
             sheet.AppendLine(string.Join(",", id, Csv(r.Case), Csv(findings[r.Case]), Csv(r.Question), Csv(answer), Csv(cited), "", "", "", ""));
-            key.AppendLine(string.Join(",", id, r.Setup, r.AnsweredBy ?? "", r.ShownLanguage));
+            key.AppendLine(string.Join(",", id, r.Setup, r.ChatPrompt, r.AnsweredBy ?? "", r.ShownLanguage));
         }
         return (sheet.ToString(), key.ToString());
     }

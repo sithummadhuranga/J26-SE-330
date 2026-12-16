@@ -8,7 +8,7 @@
 // --prompt v1[,v2][,v2.1] (each only once approved), --ceiling USD (default WOUNDRAG_COST_CEILING_USD or 5), --deadline S
 // (default 20, the service's), --corpus V (default iwgdf-2023.r3), --seed N, --dry-run (no model calls, no keys).
 // --chat runs the chat comparison instead (ChatComparison.cs): default cases 01, 06, 09, setups gemini-answers and
-// deepseek-answers, --questions q01,q02 (default all ten).
+// deepseek-answers, --questions q01,q02 (default all ten), --chat-prompt v1[,v2] (default v1).
 // Environment: ConnectionStrings__Postgres (rag_svc), GEMINI_API_KEY, DEEPSEEK_API_KEY, DASHSCOPE_API_KEY and
 // MODELSTUDIO_WORKSPACE_ID (the baseline). Keys are never printed. Output: research/IT23294202/model-comparison/results/.
 
@@ -78,7 +78,8 @@ Console.WriteLine($"Results: {folder}");
 namespace ModelComparison
 {
     internal sealed record Options(IReadOnlyList<string> Cases, IReadOnlyList<string> Setups, int Runs, IReadOnlyList<string> Prompts,
-        decimal Ceiling, TimeSpan Deadline, string Corpus, int Seed, bool DryRun, bool Chat = false, IReadOnlyList<string>? Questions = null)
+        decimal Ceiling, TimeSpan Deadline, string Corpus, int Seed, bool DryRun, bool Chat = false, IReadOnlyList<string>? Questions = null,
+        IReadOnlyList<string>? ChatPrompts = null)
     {
         // The chat comparison's cases: complete with mild infection and pulses present, severe infection, PAD with pulses absent.
         public static readonly string[] DefaultChatCases = ["case-01-complete", "case-06-severe-infection", "case-09-pad-pulses-absent"];
@@ -111,7 +112,7 @@ namespace ModelComparison
                 TimeSpan.FromSeconds(double.Parse(values.GetValueOrDefault("deadline", "20"), CultureInfo.InvariantCulture)),
                 values.GetValueOrDefault("corpus", "iwgdf-2023.r3"),
                 int.Parse(values.GetValueOrDefault("seed", "20261213"), CultureInfo.InvariantCulture), dryRun, chat,
-                List("questions", [.. ChatQuestions.All.Select(q => q.Id)]));
+                List("questions", [.. ChatQuestions.All.Select(q => q.Id)]), List("chat-prompt", [ChatPromptVersions.V1]));
         }
 
         public static string RepoRoot()

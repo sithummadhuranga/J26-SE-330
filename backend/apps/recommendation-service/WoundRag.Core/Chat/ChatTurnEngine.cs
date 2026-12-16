@@ -12,15 +12,16 @@ using WoundRag.Core.Generation;
 
 namespace WoundRag.Core.Chat;
 
-// Runs chat turns with the configured models: the first reachable one answers, another one verifies.
-public sealed class ChatTurnEngine(IReadOnlyList<IChatModel> models)
+// Runs chat turns with the configured models: the first reachable one answers, another one verifies. instructions is
+// the answering prompt's instruction text (ChatPrompt.Instructions unless a comparison passes another version).
+public sealed class ChatTurnEngine(IReadOnlyList<IChatModel> models, string instructions = ChatPrompt.Instructions)
 {
     public async Task<ChatTurnResult> RunAsync(ChatTurnInput input, EvidencePack pack, IGuidelineSearch search, CancellationToken ct)
     {
         var scrub = PatientDetailScrubber.Scrub(input.Question);
         var language = ChatLanguage.Resolve(input.LanguageChoice, scrub.Text);
         var texts = ChatTexts.For(language);
-        var messages = ChatPrompt.Build(input.Findings, pack.All, input.History, scrub.Text);
+        var messages = ChatPrompt.Build(input.Findings, pack.All, input.History, scrub.Text, instructions);
         var turn = new TurnBuilder(input, scrub, language, texts, ChatPrompt.Hash(messages));
 
         // Answer: on an availability failure the next model starts again on a fresh copy of the pack.
