@@ -16,9 +16,10 @@ using WoundRag.Core.Generation;
 namespace WoundRag.Core.Chat;
 
 // Runs chat v3 turns: the first reachable model answers, a model of another family not down in this turn checks.
-// glossary: whether the translation prompts carry TranslationGlossary (the R3 run measures both).
+// glossary: whether the translation prompts carry TranslationGlossary (the R3 run measures both). checkInstructions: the
+// checker's text (ReplyVerification.Instructions unless a comparison passes an earlier version).
 public sealed class ConversationEngine(IReadOnlyList<IChatModel> models, string instructions = ConversationPrompt.Instructions,
-    bool glossary = true)
+    bool glossary = true, string checkInstructions = ReplyVerification.Instructions)
 {
     public async Task<ChatTurnResult> RunAsync(ChatTurnInput input, EvidencePack pack, IGuidelineSearch search, CancellationToken ct)
     {
@@ -85,7 +86,7 @@ public sealed class ConversationEngine(IReadOnlyList<IChatModel> models, string 
         string? problem = null;
         if (talkToCheck is not null || read.Points.Count > 0)
         {
-            var check = await CheckReplyAsync(verifier, talkToCheck, read.Points, work.TextByTag, turn.Calls, ct);
+            var check = await CheckReplyAsync(verifier, talkToCheck, read.Points, work.TextByTag, checkInstructions, turn.Calls, ct);
             var verdict = check.Status == ReplyStatus.Ok ? ReplyVerification.Read(check.Text ?? "", talkToCheck is not null, read.Points.Count) : null;
             if (verdict is not { Readable: true })
             {
@@ -185,9 +186,9 @@ public sealed class ConversationEngine(IReadOnlyList<IChatModel> models, string 
     // A checker that offers chat v3's structured verdicts (IReplyVerdictModel) is asked for them; any other model
     // answers the same prompt in lines. The same strict reader reads both.
     private static async Task<ChatReply> CheckReplyAsync(IChatModel verifier, string? talk, IReadOnlyList<ReplyPoint> points,
-        IReadOnlyDictionary<string, string> passages, List<ModelCall> calls, CancellationToken ct)
+        IReadOnlyDictionary<string, string> passages, string instructions, List<ModelCall> calls, CancellationToken ct)
     {
-        var prompt = ReplyVerification.Prompt(talk, points, passages);
+        var prompt = ReplyVerification.Prompt(talk, points, passages, instructions);
         if (verifier is not IReplyVerdictModel structured) return await ChatTurnEngine.CallAsync(verifier, ChatPurpose.Verify, prompt, calls, ct);
         var reply = await structured.ReplyVerdictsAsync(prompt, talk is not null, ct);
         calls.Add(new ModelCall(ChatPurpose.Verify, verifier.Provider, verifier.Model, reply));

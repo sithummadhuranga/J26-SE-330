@@ -16,15 +16,33 @@ public class ReplyVerificationTests
         ["S1"] = "passage one", ["S2"] = "passage two", ["S3"] = "passage three",
     };
 
-    // Approved by the author on 20 Dec 2026 (chat-v3/02-prompts-v3.md, prompt B).
+    // Checker v3.1 (after R3, 20 Dec 2026) is in use; v3 (approved 20 Dec 2026, prompt B) is kept unchanged as R3's record.
     [Fact]
-    public void The_instructions_are_the_approved_text()
+    public void The_instructions_are_checker_v31_and_v3_is_kept_unchanged()
     {
         static string Sha(string text) =>
             Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
-        Assert.Equal("f3e2d5f8d475045115e75479d6bb74ab1b7fca46124a4453b2fbf1ef38dc7a4d", Sha(ReplyVerification.Instructions));
+        Assert.Equal("0419f9d0596a8d002e299957a018608ceac1550ee6f0125c2df778a80035a390", Sha(ReplyVerification.Instructions));
+        Assert.Equal("f3e2d5f8d475045115e75479d6bb74ab1b7fca46124a4453b2fbf1ef38dc7a4d", Sha(ReplyVerification.InstructionsV3));
         Assert.DoesNotContain("\r", ReplyVerification.Instructions);
     }
+
+    // The one change of checker v3.1: DO and ASSESS are judged on content; a recommendation against under them still fails.
+    [Fact]
+    public void Checker_v31_changes_only_the_do_and_assess_rule()
+    {
+        var v3 = ReplyVerification.InstructionsV3.Split('\n');
+        var v31 = ReplyVerification.Instructions.Split('\n');
+        Assert.Equal(2, v3.Except(v31).Count());
+        Assert.Equal(3, v31.Except(v3).Count());
+        Assert.Contains("DO and ASSESS are both strong", ReplyVerification.Instructions);
+        Assert.Contains("neither may carry a recommendation against", ReplyVerification.Instructions);
+        Assert.Contains("Turning \"we suggest not\" into \"do not\" is", ReplyVerification.Instructions);
+    }
+
+    [Fact]
+    public void A_comparison_can_send_an_earlier_checker_text() =>
+        Assert.Equal(ReplyVerification.InstructionsV3, ReplyVerification.Prompt(null, [P(PointKind.Do, "Do it", "S1")], Passages, ReplyVerification.InstructionsV3).System);
 
     [Fact]
     public void The_prompt_carries_only_the_cited_passages_the_talk_and_the_numbered_points()
@@ -127,6 +145,24 @@ public class ReplyVerificationTests
         var d = DropPolicy.Decide(ReplyKind.Answer, Points(kinds), [true, false, true, false, true, false, true]);
         Assert.Equal("more than 2 points are unsupported", d.BlockReason);
     }
+
+    // The author's decision after R3: a clarify reply's ASSESS points are optional, so every failed one is dropped.
+    [Theory]
+    [InlineData(new[] { false })]
+    [InlineData(new[] { false, false })]
+    [InlineData(new[] { true, false, false })]
+    public void A_clarify_reply_drops_every_failed_point_and_is_never_blocked_by_them(bool[] supported)
+    {
+        var points = Points([.. supported.Select(_ => PointKind.Assess)]);
+        var d = DropPolicy.Decide(ReplyKind.Clarify, points, supported);
+        Assert.Null(d.BlockReason);
+        Assert.Equal(supported.Count(s => s), d.Kept.Count);
+        Assert.Equal(supported.Count(s => !s), d.Dropped.Count);
+    }
+
+    [Fact]
+    public void An_answer_with_the_same_failures_is_still_blocked() =>
+        Assert.NotNull(DropPolicy.Decide(ReplyKind.Answer, Points(PointKind.Assess, PointKind.Assess), [false, false]).BlockReason);
 
     [Fact]
     public void A_reply_with_no_points_or_all_supported_keeps_everything()

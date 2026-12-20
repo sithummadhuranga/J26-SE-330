@@ -1,8 +1,9 @@
 // The --conversation run (R3): estimate, run item by item under the ceiling, write the conversation reports.
-// Setups: v2, v3 and v3.1 on every item, v3-no-glossary on the Sinhala and Tamil items; DeepSeek answers, Gemini checks.
+// Setups: v2, v3, v3.1 and v3.2 on every item, v3-no-glossary on the Sinhala and Tamil items; DeepSeek answers, Gemini checks.
 
 using System.Globalization;
 using Npgsql;
+using WoundRag.Core.Chat.Checks;
 using WoundRag.Core.Chat.Prompts;
 using WoundRag.Infrastructure.Generation;
 
@@ -20,10 +21,12 @@ internal static class ConversationProgram
         var setups = options.Setups.Select(name => name switch
         {
             ConversationSetups.V2 => new ConversationSetup(name, ConversationSetups.V2, DeepSeek(), Gemini()),
-            ConversationSetups.V3 => new ConversationSetup(name, ConversationSetups.V3, DeepSeek(), Gemini(), Instructions: ConversationPrompt.InstructionsV3),
-            ConversationSetups.V31 => new ConversationSetup(name, ConversationSetups.V3, DeepSeek(), Gemini()),
+            ConversationSetups.V3 => new ConversationSetup(name, ConversationSetups.V3, DeepSeek(), Gemini(), Instructions: ConversationPrompt.InstructionsV3,
+                CheckInstructions: ReplyVerification.InstructionsV3),
+            ConversationSetups.V31 => new ConversationSetup(name, ConversationSetups.V3, DeepSeek(), Gemini(), CheckInstructions: ReplyVerification.InstructionsV3),
+            ConversationSetups.V32 => new ConversationSetup(name, ConversationSetups.V3, DeepSeek(), Gemini()),
             ConversationSetups.V3NoGlossary => new ConversationSetup(name, ConversationSetups.V3, DeepSeek(), Gemini(), Glossary: false,
-                Instructions: ConversationPrompt.InstructionsV3),
+                Instructions: ConversationPrompt.InstructionsV3, CheckInstructions: ReplyVerification.InstructionsV3),
             _ => throw new ArgumentException($"unknown conversation setup '{name}'; known: {string.Join(", ", ConversationSetups.Names)}"),
         }).ToList();
         var items = (options.Items ?? [.. ChatTestSet.All.Select(i => i.Id)])

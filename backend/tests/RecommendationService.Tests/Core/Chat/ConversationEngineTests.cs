@@ -217,6 +217,19 @@ public class ConversationEngineTests
         Assert.DoesNotContain(En.SafetyLine, turn.Notices);
     }
 
+    // R3 (V2, V3, F1): a clarify reply with checked talk and invented ASSESS points now shows its talk, not a block.
+    [Fact]
+    public async Task A_clarify_turn_whose_points_all_fail_shows_its_checked_talk_with_a_notice()
+    {
+        var turn = await new ConversationEngine([A(Text("TYPE: clarify\nTALK: What would you like to know?\nASSESS: Review the findings [S1]\nASSESS: Note the rest [S3]")),
+            B(Text("TALK CLEAN\n1 UNSUPPORTED\n2 UNSUPPORTED"))]).RunAsync(Input("tell me more"), Pack(), NoSearch, Ct);
+        Assert.Equal(ChatOutcome.Clarify, turn.Outcome);
+        Assert.Equal(("What would you like to know?", false), (turn.Reply!.ShownTalk, turn.Reply.TalkReplaced));
+        Assert.Empty(turn.Shown);
+        Assert.Equal(2, turn.Reply.Dropped.Count);
+        Assert.Equal(En.PointsRemoved(2), turn.Notices[0]);
+    }
+
     [Fact]
     public async Task A_point_whose_passage_mentions_an_unrecorded_field_carries_the_depends_on_notice()
     {

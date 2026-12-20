@@ -2,6 +2,8 @@
 // The whole reply is blocked when a failed point is an Avoid point (dropping a prohibition is unsafe), when half or
 // more of the points failed, when more than 2 failed, or when an answer would keep no point. So a point is dropped
 // only from a reply with 3 or more points. Provenance is not decided here: one bad tag has already rejected the reply.
+// Clarify (the author's decision after R3, 20 Dec 2026): its points are optional ASSESS points, so every failed one is
+// dropped and the checked talk is still shown; a clarify reply may end with no point. Answers keep every rule above.
 
 namespace WoundRag.Core.Chat.Checks;
 
@@ -16,7 +18,7 @@ public static class DropPolicy
 
         var kept = points.Where((_, i) => supported[i]).ToList();
         var dropped = points.Where((_, i) => !supported[i]).ToList();
-        if (dropped.Count == 0) return new PointDecision(kept, [], null);
+        if (dropped.Count == 0 || kind == ReplyKind.Clarify) return new PointDecision(kept, dropped, null);
 
         string? block = null;
         if (dropped.Any(p => p.Kind == PointKind.Avoid)) block = "an Avoid point is unsupported";

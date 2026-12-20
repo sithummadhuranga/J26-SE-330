@@ -16,9 +16,10 @@ using WoundRag.Infrastructure.Chat;
 
 namespace ModelComparison;
 
-// Engine: v2 or v3. Instructions: v3's answering prompt (null: the one in use). Glossary applies to v3's translation prompts.
+// Engine: v2 or v3. Instructions and CheckInstructions: v3's answering and checker texts (null: the ones in use). Glossary
+// applies to v3's translation prompts. The drop rules are always the ones in use (since 20 Dec: clarify drops failed points).
 public sealed record ConversationSetup(string Name, string Engine, IChatModel Answering, IChatModel Verifying, bool Glossary = true,
-    string? Instructions = null);
+    string? Instructions = null, string? CheckInstructions = null);
 
 public sealed record PointRecord(string Kind, string Text, IReadOnlyList<string> Cite);
 
@@ -28,17 +29,27 @@ public sealed record ConversationTurnRecord(
     string? Talk, string? ShownTalk, bool TalkReplaced, string? Message, IReadOnlyList<PointRecord> English, IReadOnlyList<PointRecord> Shown,
     IReadOnlyList<PointRecord> Dropped, IReadOnlyList<string> Notices, IReadOnlyList<string?> PointNotices,
     IReadOnlyDictionary<string, string> CitedPassages, IReadOnlyList<string> CitedChunks, int GateViolations, int Searches, int NewPassages,
-    int TurnLatencyMs, IReadOnlyList<ChatCallRecord> Calls, decimal CostUsd);
+    int TurnLatencyMs, IReadOnlyList<ChatCallRecord> Calls, decimal CostUsd, string Versions = "");
 
 public static class ConversationSetups
 {
     public const string V2 = "v2";
     public const string V3 = "v3";
     public const string V31 = "v3.1";
+    public const string V32 = "v3.2";
     public const string V3NoGlossary = "v3-no-glossary";
 
-    // v3 and v3-no-glossary keep prompt v3, as R3 ran them; v3.1 is the prompt in use since the R3 fixes.
-    public static readonly string[] Names = [V2, V3, V31, V3NoGlossary];
+    // The texts as each run used them: v3 and v3-no-glossary prompt v3 and checker v3 (R3); v3.1 prompt v3.1 and checker
+    // v3 (the R3 fixes); v3.2 prompt v3.1 and checker v3.1, the texts in use.
+    public static readonly string[] Names = [V2, V3, V31, V32, V3NoGlossary];
+
+    // "prompt 354319cd, check 0419f9d0": the first 8 hex digits of each text's SHA-256, recorded with every turn.
+    public static string Versions(ConversationSetup setup) => setup.Engine == V2
+        ? $"prompt {Short(ChatPrompt.Instructions)}, check {Short(AnswerVerification.SupportInstructions)}"
+        : $"prompt {Short(setup.Instructions ?? ConversationPrompt.Instructions)}, check {Short(setup.CheckInstructions ?? ReplyVerification.Instructions)}";
+
+    private static string Short(string text) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..8];
 
     // The glossary is measured on the Sinhala and Tamil items only (plan section 8, stage B).
     public static bool Runs(string setup, TestItem item) => setup != V3NoGlossary || item.Group == "L";
@@ -87,8 +98,8 @@ public sealed class ConversationComparison(NpgsqlDataSource db, Ledger ledger)
             var clock = Stopwatch.StartNew();
             var turn = setup.Engine == ConversationSetups.V2
                 ? await new ChatTurnEngine([setup.Answering, setup.Verifying], ChatPrompt.Instructions).RunAsync(input, pack, search, ct)
-                : await new ConversationEngine([setup.Answering, setup.Verifying], setup.Instructions ?? ConversationPrompt.Instructions, setup.Glossary)
-                    .RunAsync(input, pack, search, ct);
+                : await new ConversationEngine([setup.Answering, setup.Verifying], setup.Instructions ?? ConversationPrompt.Instructions, setup.Glossary,
+                    setup.CheckInstructions ?? ReplyVerification.Instructions).RunAsync(input, pack, search, ct);
             var latency = (int)clock.ElapsedMilliseconds;
 
             var texts = pack.TextByTag.Concat(turn.NewEvidence.Select(e => KeyValuePair.Create(e.Tag, e.Text)))
@@ -115,7 +126,7 @@ public sealed class ConversationComparison(NpgsqlDataSource db, Ledger ledger)
                 turn.Notices, turn.Reply?.PointNotices ?? [],
                 citedTags.ToDictionary(tag => tag, tag => texts[tag], StringComparer.Ordinal), citedChunks,
                 await GateViolationsAsync(session.Corpus.Version, citedChunks, session.Observed, ct),
-                turn.Searches.Count, turn.NewEvidence.Count, latency, calls, cost));
+                turn.Searches.Count, turn.NewEvidence.Count, latency, calls, cost, ConversationSetups.Versions(setup)));
 
             // As the service stores a turn: its new passages join the pack with the same tags, and it joins the history.
             foreach (var e in turn.NewEvidence)

@@ -125,6 +125,16 @@ public class ConversationTests
     }
 
     [Fact]
+    public void Every_turn_records_the_texts_its_setup_used()
+    {
+        static ConversationSetup S(string? prompt = null, string? check = null) => new("x", ConversationSetups.V3, null!, null!, true, prompt, check);
+        Assert.Equal("prompt 354319cd, check 0419f9d0", ConversationSetups.Versions(S()));
+        Assert.Equal("prompt 83ee101d, check f3e2d5f8",
+            ConversationSetups.Versions(S(WoundRag.Core.Chat.Prompts.ConversationPrompt.InstructionsV3, ReplyVerification.InstructionsV3)));
+        Assert.Equal("prompt df9e9d3d, check", ConversationSetups.Versions(new("v2", ConversationSetups.V2, null!, null!))[..22]);
+    }
+
+    [Fact]
     public void The_no_glossary_setup_runs_on_the_sinhala_and_tamil_items_only()
     {
         Assert.True(ConversationSetups.Runs(ConversationSetups.V3NoGlossary, ChatTestSet.All.Single(i => i.Id == "L4")));
