@@ -27,11 +27,11 @@ public sealed class EvidencePack
 
     public IReadOnlyDictionary<string, string> TextByTag => _passages.ToDictionary(p => p.Tag, p => p.Text, StringComparer.Ordinal);
 
-    public EvidencePassage AddOrGet(string chunkId, string chunkHash, string text)
+    public EvidencePassage AddOrGet(string chunkId, string chunkHash, string text, IReadOnlyList<string>? mentionedFields = null)
     {
         var known = _passages.Find(p => p.ChunkId == chunkId);
         if (known is not null) return known;
-        var added = new EvidencePassage($"S{_passages.Count + 1}", chunkId, chunkHash, text);
+        var added = new EvidencePassage($"S{_passages.Count + 1}", chunkId, chunkHash, text, mentionedFields);
         _passages.Add(added);
         return added;
     }

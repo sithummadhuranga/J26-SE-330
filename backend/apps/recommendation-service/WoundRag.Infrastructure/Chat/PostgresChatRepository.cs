@@ -74,7 +74,7 @@ public sealed class PostgresChatRepository(NpgsqlDataSource db) : IChatRepositor
             // The pack names a chunk by its hash: a different stored hash means the text is not the one cited.
             if (e.PackHash != e.ChunkHash) throw new InvalidOperationException($"session {sessionId}: {e.Tag} no longer matches {e.ChunkId}");
             var grade = e.RecommendationId is null ? null : e.IsBestPractice ? "Best Practice Statement" : $"{e.GradeStrength}; {e.GradeCertainty}";
-            return new SessionPassage(new EvidencePassage(e.Tag, e.ChunkId, e.ChunkHash, e.Text), e.SubGuideline, e.PdfIndex, e.RecommendationId, grade);
+            return new SessionPassage(new EvidencePassage(e.Tag, e.ChunkId, e.ChunkHash, e.Text, e.MentionedFields), e.SubGuideline, e.PdfIndex, e.RecommendationId, grade);
         }).ToList();
         var turns = (await results.ReadAsync<TurnRow>()).Select(t => new StoredTurn(t.Number, t.Question, t.Removed, t.Language, t.Outcome,
             Items(t.EnglishJson), Items(t.ShownJson), t.ShownLanguage, t.Message, JsonSerializer.Deserialize<string[]>(t.NoticesJson)!,
@@ -92,9 +92,9 @@ public sealed class PostgresChatRepository(NpgsqlDataSource db) : IChatRepositor
 
     public async Task<IReadOnlyList<FoundPassage>> SearchAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, CorpusInfo corpus,
         IReadOnlyList<string> observed, string query, int limit, CancellationToken ct, IReadOnlyDictionary<string, string>? values = null) =>
-        [.. await conn.QueryAsync<FoundPassage>(new CommandDefinition(SearchSql,
+        [.. (await conn.QueryAsync<SearchRow>(new CommandDefinition(SearchSql,
             new { version = corpus.Version, types = corpus.RetrievalPool, observed = observed.ToArray(), leaves = Leaves(values), query, limit },
-            tx, cancellationToken: ct))];
+            tx, cancellationToken: ct))).Select(r => new FoundPassage(r.ChunkId, r.ChunkHash, r.Text, r.MentionedFields))];
 
     public async Task<IReadOnlyList<WithheldMatch>> WithheldAsync(CorpusInfo corpus, IReadOnlyList<string> observed, string query, int limit,
         CancellationToken ct, IReadOnlyDictionary<string, string>? values = null)
@@ -169,6 +169,14 @@ public sealed class PostgresChatRepository(NpgsqlDataSource db) : IChatRepositor
         public Guid? SessionId { get; init; }
     }
 
+    private sealed class SearchRow
+    {
+        public string ChunkId { get; init; } = "";
+        public string ChunkHash { get; init; } = "";
+        public string Text { get; init; } = "";
+        public string[] MentionedFields { get; init; } = [];
+    }
+
     private sealed class WithheldRow
     {
         public string ChunkId { get; init; } = "";
@@ -201,6 +209,7 @@ public sealed class PostgresChatRepository(NpgsqlDataSource db) : IChatRepositor
         public string? GradeStrength { get; init; }
         public string? GradeCertainty { get; init; }
         public string Text { get; init; } = "";
+        public string[] MentionedFields { get; init; } = [];
     }
 
     private sealed class TurnRow

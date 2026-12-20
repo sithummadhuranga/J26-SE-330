@@ -123,6 +123,41 @@ public sealed class PostgresChatRepositoryTests : IDisposable
         Assert.All(everything, p => Assert.Matches("^[0-9a-f]{64}$", p.ChunkHash));
     }
 
+    // Chat v3's depends-on notice: each found passage carries the fields it mentions outside its population clause,
+    // as stored (INF-R01a and others mention infection grade and gate on nothing in r3).
+    [DatabaseFact]
+    public async Task The_search_returns_each_passages_mentioned_fields_as_stored()
+    {
+        var repo = new PostgresChatRepository(_db);
+        await using var t = await BeginAsync();
+        var corpus = (await new PostgresCorpusRepository(_db).LoadFrozenAsync(t.Conn, t.Tx, TestDatabase.CorpusVersion, Ct))!.Info;
+
+        var found = await repo.SearchAsync(t.Conn, t.Tx, corpus, [], "infection antibiotic", 50, Ct);
+
+        Assert.Contains(found, p => p.MentionedFields!.Contains(GateFields.InfectionGrade));
+        foreach (var p in found)
+        {
+            Assert.Equal((long)p.MentionedFields!.Count, await CountAsync(t,
+                "SELECT cardinality(mentioned_fields)::bigint FROM rag.guideline_chunks WHERE corpus_version = $1 AND chunk_id = $2",
+                TestDatabase.CorpusVersion, p.ChunkId));
+        }
+    }
+
+    [DatabaseFact]
+    public async Task A_loaded_session_carries_each_passages_mentioned_fields()
+    {
+        var repo = new PostgresChatRepository(_db);
+        await using var t = await BeginAsync();
+        var caseId = Guid.NewGuid();
+        await AnswerAsync(t, caseId);
+        var started = await repo.StartAsync(t.Conn, t.Tx, caseId, 1, TestDatabase.CorpusVersion, Now, Ct);
+
+        var session = (await repo.LoadAsync(t.Conn, t.Tx, started.SessionId!.Value, Ct))!;
+
+        // PAD-R17 mentions no field outside its population clause in r3: loaded as an empty list, not as "unknown".
+        Assert.Empty(Assert.Single(session.Evidence).Passage.MentionedFields!);
+    }
+
     [DatabaseFact]
     public async Task Withheld_matches_are_only_gated_passages_with_the_fields_that_were_missing()
     {

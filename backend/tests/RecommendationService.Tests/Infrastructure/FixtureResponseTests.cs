@@ -1,4 +1,5 @@
-// The demo's ten synthetic cases, ported to 1.0, end to end on the frozen r2: the real reader, retrieval, gate and
+// The demo's ten synthetic cases, ported to 1.0, and case-11 (nothing recorded: the 20 Dec 2026 phone case, chat v3's
+// test set), end to end on the frozen corpus: the real reader, retrieval, gate and
 // repositories, with no model (extractive) and with a scripted one (generated). Every body must pass Member 4's
 // validator. Assertions use IDs, counts, hashes and fixed phrases only.
 
@@ -29,7 +30,7 @@ public sealed class FixtureResponseTests : IDisposable
 
     public static TheoryData<string> AnsweredCases =>
         ["case-01-complete", "case-02-pulses-missing", "case-03-stalled", "case-04-pipeline-changed", "case-06-severe-infection",
-         "case-07-probe-to-bone", "case-09-pad-pulses-absent", "case-10-pad-stalled"];
+         "case-07-probe-to-bone", "case-09-pad-pulses-absent", "case-10-pad-stalled", "case-11-nothing-recorded"];
 
     private static string Fixture(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "Cases", name + ".json"));
 
@@ -104,6 +105,16 @@ public sealed class FixtureResponseTests : IDisposable
         Assert.True((int)withheld["blockedCount"]! >= 1);
         Assert.Contains("pedal pulses", (string)withheld["message"]!);
         Assert.Equal(["pedalPulses"], Strings(body["nextBestAssessment"]));
+    }
+
+    // As on the phone on 20 Dec 2026: with nothing recorded, every field that gates a delivered-pool passage is named.
+    [DatabaseFact]
+    public async Task Case_11_records_nothing_and_withholds_on_every_gating_field()
+    {
+        var body = (await AnswerAsync("case-11-nothing-recorded")).Body;
+        Assert.Equal(["healingTrajectory", "infectionGrade", "pedalPulses", "previousPlantarUlcer", "protectiveSensation", "toeDeformity", "ulcerLocation"],
+            body["withheld"]!.AsArray().Select(w => (string)w!["missingField"]!).Order(StringComparer.Ordinal));
+        Assert.NotEmpty(body["citations"]!.AsArray());
     }
 
     [DatabaseTheory]

@@ -1,5 +1,6 @@
 -- A session with its context (result 1), its evidence pack with what each citation shows, in tag order (result 2),
--- and its turns in order (result 3). The passage text and hash come from the chunk itself.
+-- and its turns in order (result 3). The passage text and hash come from the chunk itself, and so do the fields it
+-- mentions outside its population clause (chat v3's depends-on notice; they never gate).
 
 SELECT s.chat_session_id AS "SessionId",
        s.request_id      AS "RequestId",
@@ -25,7 +26,8 @@ SELECT 'S' || e.tag_number AS "Tag",
        g.is_best_practice  AS "IsBestPractice",
        g.grade_strength    AS "GradeStrength",
        g.grade_certainty   AS "GradeCertainty",
-       g.text              AS "Text"
+       g.text              AS "Text",
+       g.mentioned_fields  AS "MentionedFields"
 FROM rag.chat_evidence e
 JOIN rag.guideline_chunks g ON g.corpus_version = e.corpus_version AND g.chunk_id = e.chunk_id
 WHERE e.chat_session_id = @sessionId

@@ -19,7 +19,7 @@ using WoundRag.Core.Generation;
 namespace WoundRag.Infrastructure.Generation;
 
 public sealed class GeminiGenerator(HttpClient http, string model, string thinkingLevel, string apiKey, TimeSpan timeout)
-    : ITextGenerator, IChatModel, IVerdictModel
+    : ITextGenerator, IChatModel, IVerdictModel, IReplyVerdictModel
 {
     public const string Endpoint = "https://generativelanguage.googleapis.com/v1beta/models/";
 
@@ -46,6 +46,13 @@ public sealed class GeminiGenerator(HttpClient http, string model, string thinki
     {
         var reply = await SendAsync(prompt.System + GeminiVerdicts.Note(pass), [Text("user", prompt.User)], [], GeminiVerdicts.Schema(pass, fail), ct);
         return reply.Status == ReplyStatus.Ok && reply.Text is not null ? reply with { Text = GeminiVerdicts.ToLines(reply.Text) } : reply;
+    }
+
+    // Chat v3's check: talk and points in one schema-enforced object, rewritten into lines for ReplyVerification.Read.
+    public async Task<ChatReply> ReplyVerdictsAsync(PromptText prompt, bool withTalk, CancellationToken ct)
+    {
+        var reply = await SendAsync(prompt.System + GeminiVerdicts.ReplyNote, [Text("user", prompt.User)], [], GeminiVerdicts.ReplySchema(withTalk), ct);
+        return reply.Status == ReplyStatus.Ok && reply.Text is not null ? reply with { Text = GeminiVerdicts.ReplyToLines(reply.Text, withTalk) } : reply;
     }
 
     private async Task<ChatReply> SendAsync(string system, JsonArray contents, IReadOnlyList<ToolDefinition> tools, JsonObject? schema,

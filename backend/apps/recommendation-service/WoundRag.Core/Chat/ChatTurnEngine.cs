@@ -102,8 +102,8 @@ public sealed class ChatTurnEngine(IReadOnlyList<IChatModel> models, string inst
     }
 
     // A check: a model that offers structured verdicts is asked for them (IVerdictModel); the reply is read by the same
-    // strict reader either way.
-    private static async Task<ChatReply> CheckAsync(IChatModel model, string purpose, PromptText prompt, string pass, string fail,
+    // strict reader either way. This and the helpers below are shared with chat v3's ConversationEngine.
+    internal static async Task<ChatReply> CheckAsync(IChatModel model, string purpose, PromptText prompt, string pass, string fail,
         List<ModelCall> calls, CancellationToken ct)
     {
         if (model is not IVerdictModel structured) return await CallAsync(model, purpose, prompt, calls, ct);
@@ -112,7 +112,7 @@ public sealed class ChatTurnEngine(IReadOnlyList<IChatModel> models, string inst
         return reply;
     }
 
-    private static async Task<ChatReply> CallAsync(IChatModel model, string purpose, PromptText prompt, List<ModelCall> calls, CancellationToken ct)
+    internal static async Task<ChatReply> CallAsync(IChatModel model, string purpose, PromptText prompt, List<ModelCall> calls, CancellationToken ct)
     {
         var reply = await model.CompleteAsync([ChatMessage.System(prompt.System), ChatMessage.User(prompt.User)], [], ct);
         calls.Add(new ModelCall(purpose, model.Provider, model.Model, reply));
@@ -121,7 +121,7 @@ public sealed class ChatTurnEngine(IReadOnlyList<IChatModel> models, string inst
 
     // When the searches matched passages the gate withholds, say how many and which fields would let them through,
     // so "not covered" is not read as "the guideline is silent". Code writes it; the model never sees it.
-    private static async Task<string?> TopicNoticeAsync(IReadOnlyList<SearchRecord> searches, IGuidelineSearch search, ChatTextSet texts,
+    internal static async Task<string?> TopicNoticeAsync(IReadOnlyList<SearchRecord> searches, IGuidelineSearch search, ChatTextSet texts,
         CancellationToken ct)
     {
         var withheld = new Dictionary<string, WithheldMatch>(StringComparer.Ordinal);
@@ -132,7 +132,7 @@ public sealed class ChatTurnEngine(IReadOnlyList<IChatModel> models, string inst
         return texts.WithheldTopic(withheld.Count, [.. fields]);
     }
 
-    private static string Failure(ChatReply reply) =>
+    internal static string Failure(ChatReply reply) =>
         (reply.Status == ReplyStatus.Unavailable ? "unavailable: " : "rejected: ") + (reply.Detail ?? "no detail");
 
     // Collects what every outcome shares, and adds code's notices in one place.

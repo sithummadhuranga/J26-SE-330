@@ -25,4 +25,5 @@ public sealed record ChatTurnResult(
     IReadOnlyList<EvidencePassage> NewEvidence,
     IReadOnlyList<SearchRecord> Searches,
     string PromptHash,
-    string? TranslationProblem = null);
+    string? TranslationProblem = null,
+    ReplyDetails? Reply = null);

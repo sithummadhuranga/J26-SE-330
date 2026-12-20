@@ -196,6 +196,24 @@ public class GenerationAdapterTests
         Assert.Null(body["tools"]);
     }
 
+    // Chat v3 (decision 100): talk and point verdicts in one schema-enforced object, returned as verdict lines.
+    [Fact]
+    public async Task Gemini_reply_verdicts_are_asked_as_one_json_object_and_returned_as_lines()
+    {
+        var json = """{"talk":"CLEAN","points":[{"number":1,"verdict":"SUPPORTED"}]}""".Replace("\"", "\\\"");
+        var handler = Answer(HttpStatusCode.OK, GeminiParts($$"""{"text":"{{json}}"}"""));
+
+        var reply = await Gemini(handler).ReplyVerdictsAsync(new PromptText("check instructions", "TALK: Hi."), withTalk: true, CancellationToken.None);
+
+        Assert.Equal("TALK CLEAN\n1 SUPPORTED\n", reply.Text);
+        var body = handler.Bodies[0];
+        Assert.Equal("check instructions" + GeminiVerdicts.ReplyNote, (string)body["systemInstruction"]!["parts"]![0]!["text"]!);
+        var schema = body["generationConfig"]!["responseSchema"]!;
+        Assert.Equal(["talk", "points"], schema["required"]!.AsArray().Select(n => (string)n!));
+        Assert.Equal([ReplyVerification.Clean, ReplyVerification.Clinical], schema["properties"]!["talk"]!["enum"]!.AsArray().Select(n => (string)n!));
+        Assert.Null(body["tools"]);
+    }
+
     // Both adapters ------------------------------------------------------------------------------------------------
 
     [Theory]

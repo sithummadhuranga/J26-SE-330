@@ -40,7 +40,7 @@ public sealed class GuidelineSearchTool(EvidencePack pack, IGuidelineSearch sear
 
         var found = await search.SearchAsync(query, MaxResults, ct);
         var before = pack.All.Count;
-        var lines = found.Select(f => pack.AddOrGet(f.ChunkId, f.ChunkHash, f.Text)).Select(p => $"[{p.Tag}] {p.Text}").ToList();
+        var lines = found.Select(f => pack.AddOrGet(f.ChunkId, f.ChunkHash, f.Text, f.MentionedFields)).Select(p => $"[{p.Tag}] {p.Text}").ToList();
         _searches.Add(new SearchRecord(query, found.Count, pack.All.Count - before));
         return lines.Count == 0 ? NoMatch : string.Join('\n', lines);
     }

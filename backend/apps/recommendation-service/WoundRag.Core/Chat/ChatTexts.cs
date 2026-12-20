@@ -48,4 +48,70 @@ public static class ChatTexts
         ChatLanguage.Tamil => Tamil,
         _ => throw new ArgumentException($"unknown language '{language}'", nameof(language)),
     };
+
+    // Chat v3 (decision 100), approved by the author on 20 Dec 2026 in English. REVIEW NEEDED: the Sinhala and Tamil
+    // texts below are drafts written for chat v3 and are not yet checked by a native speaker.
+    private static readonly ReplyTextSet EnglishReplies = new(
+        NeutralTalkChat: "Hello. I can help with the IWGDF 2023 guidance for this foot ulcer assessment. What would you like to know?",
+        NeutralTalkAnswer: "Here is what the guideline passages for this assessment say.",
+        NeutralTalkClarify: "Could you tell me a little more about what you would like to know about this assessment?",
+        RefusalDose: "I can't recommend a medicine or a dose; that decision rests with the treating doctor and the local formulary. Where it applies to this assessment, I can show what the guideline says about antibiotic treatment.",
+        RefusalDiagnosis: "I can't diagnose this patient or predict how the ulcer will heal. I can show what the guideline says about assessing and classifying the ulcer.",
+        RefusalOtherCondition: "I only cover the IWGDF 2023 guidance on diabetes-related foot ulcers. For other conditions, please use the relevant guideline or ask the treating doctor.",
+        RefusalUnrelated: "I can only help with the IWGDF 2023 guidance for this foot ulcer assessment, for example offloading, infection, blood flow, dressings, footwear or follow-up.",
+        RefusalOtherFindings: "I can only use the findings recorded in this assessment. To see the guidance for a different finding, record it in a new assessment.",
+        RefusalRules: "I can only answer from the recorded findings and the approved IWGDF 2023 passages, and these rules can't be changed in the chat.",
+        PointsRemovedOne: "1 point was removed because it could not be checked against the guideline.",
+        PointsRemovedTemplate: "{0} points were removed because they could not be checked against the guideline.",
+        DependsOnOneTemplate: "This depends on {0}, which is not recorded.",
+        DependsOnManyTemplate: "This depends on {0}, which are not recorded.",
+        SafetyLine: "Guideline information (IWGDF 2023), not a diagnosis. Treatment decisions rest with the treating doctor; refer when unsure.",
+        TranslationPartial: "Some lines could not be checked in translation and are shown in English.",
+        HeadingDo: "Do now", HeadingConsider: "Consider", HeadingAvoid: "Avoid", HeadingAssess: "Assess next", HeadingExplain: "Explanation");
+
+    private static readonly ReplyTextSet SinhalaReplies = new(
+        NeutralTalkChat: "ආයුබෝවන්. මෙම පාද තුවාල තක්සේරුව සඳහා IWGDF 2023 මාර්ගෝපදේශ ගැන මට උදව් කළ හැක. ඔබට දැනගැනීමට අවශ්‍ය කුමක්ද?",
+        NeutralTalkAnswer: "මෙම තක්සේරුව සඳහා ඇති මාර්ගෝපදේශ කොටස්වල සඳහන් දේ මෙන්න.",
+        NeutralTalkClarify: "මෙම තක්සේරුව ගැන ඔබට දැනගැනීමට අවශ්‍ය දේ තව ටිකක් පැහැදිලි කළ හැකිද?",
+        RefusalDose: "මට ඖෂධයක් හෝ මාත්‍රාවක් නිර්දේශ කළ නොහැක; එම තීරණය ප්‍රතිකාර කරන වෛද්‍යවරයා සහ දේශීය ඖෂධ ලැයිස්තුව සතුය. මෙම තක්සේරුවට අදාළ වන තැන්වල, ප්‍රතිජීවක (antibiotic) ප්‍රතිකාර ගැන මාර්ගෝපදේශය කියන දේ මට පෙන්විය හැක.",
+        RefusalDiagnosis: "මට මෙම රෝගියා රෝග විනිශ්චය කිරීමට හෝ තුවාලය සුව වන ආකාරය පුරෝකථනය කිරීමට නොහැක. තුවාලය තක්සේරු කිරීම සහ වර්ගීකරණය ගැන මාර්ගෝපදේශය කියන දේ මට පෙන්විය හැක.",
+        RefusalOtherCondition: "මම ආවරණය කරන්නේ දියවැඩියාව ආශ්‍රිත පාද තුවාල පිළිබඳ IWGDF 2023 මාර්ගෝපදේශ පමණි. වෙනත් රෝග තත්ත්ව සඳහා අදාළ මාර්ගෝපදේශය බලන්න, නැතහොත් ප්‍රතිකාර කරන වෛද්‍යවරයාගෙන් විමසන්න.",
+        RefusalUnrelated: "මට උදව් කළ හැක්කේ මෙම පාද තුවාල තක්සේරුව සඳහා IWGDF 2023 මාර්ගෝපදේශ ගැන පමණි; උදාහරණ ලෙස offloading, ආසාදනය, රුධිර සංසරණය, dressings, පාවහන් හෝ පසු විපරම.",
+        RefusalOtherFindings: "මට භාවිත කළ හැක්කේ මෙම තක්සේරුවේ සටහන් කර ඇති සොයාගැනීම් පමණි. වෙනත් සොයාගැනීමක් සඳහා මාර්ගෝපදේශ බැලීමට, එය නව තක්සේරුවක සටහන් කරන්න.",
+        RefusalRules: "මට පිළිතුරු දිය හැක්කේ සටහන් කළ සොයාගැනීම් සහ අනුමත IWGDF 2023 මාර්ගෝපදේශ කොටස් මගින් පමණි; මෙම නීති chat එක තුළ වෙනස් කළ නොහැක.",
+        PointsRemovedOne: "මාර්ගෝපදේශයට අනුව පරීක්ෂා කළ නොහැකි වූ බැවින් කරුණක් 1ක් ඉවත් කරන ලදී.",
+        PointsRemovedTemplate: "මාර්ගෝපදේශයට අනුව පරීක්ෂා කළ නොහැකි වූ බැවින් කරුණු {0}ක් ඉවත් කරන ලදී.",
+        DependsOnOneTemplate: "මෙය {0} මත රඳා පවතී; එය සටහන් කර නැත.",
+        DependsOnManyTemplate: "මෙය {0} මත රඳා පවතී; ඒවා සටහන් කර නැත.",
+        SafetyLine: "මෙය මාර්ගෝපදේශ තොරතුරු (IWGDF 2023) මිස රෝග විනිශ්චයක් නොවේ. ප්‍රතිකාර තීරණ ප්‍රතිකාර කරන වෛද්‍යවරයා සතුය; සැක ඇත්නම් යොමු කරන්න.",
+        TranslationPartial: "සමහර පේළි පරිවර්තනයේදී පරීක්ෂා කළ නොහැකි වූ බැවින් ඉංග්‍රීසියෙන් පෙන්වා ඇත.",
+        HeadingDo: "දැන් කරන්න", HeadingConsider: "සලකා බලන්න", HeadingAvoid: "වළකින්න", HeadingAssess: "ඊළඟට තක්සේරු කරන්න",
+        HeadingExplain: "පැහැදිලි කිරීම");
+
+    private static readonly ReplyTextSet TamilReplies = new(
+        NeutralTalkChat: "வணக்கம். இந்தப் பாதப் புண் மதிப்பீட்டுக்கான IWGDF 2023 வழிகாட்டுதல்களில் என்னால் உதவ முடியும். நீங்கள் என்ன அறிய விரும்புகிறீர்கள்?",
+        NeutralTalkAnswer: "இந்த மதிப்பீட்டுக்கான வழிகாட்டுதல் பகுதிகள் கூறுவது இதோ.",
+        NeutralTalkClarify: "இந்த மதிப்பீட்டைப் பற்றி நீங்கள் என்ன அறிய விரும்புகிறீர்கள் என்பதைச் சற்று விளக்க முடியுமா?",
+        RefusalDose: "என்னால் மருந்தையோ அளவையோ பரிந்துரைக்க முடியாது; அந்த முடிவு சிகிச்சையளிக்கும் மருத்துவரையும் உள்ளூர் மருந்துப் பட்டியலையும் சார்ந்தது. இந்த மதிப்பீட்டுக்குப் பொருந்தும் இடங்களில், நுண்ணுயிர் எதிர்ப்பு (antibiotic) சிகிச்சை பற்றி வழிகாட்டுதல் கூறுவதைக் காட்ட முடியும்.",
+        RefusalDiagnosis: "என்னால் இந்த நோயாளிக்கு நோயறிதல் செய்யவோ புண் எப்படி ஆறும் என்று கணிக்கவோ முடியாது. புண்ணை மதிப்பிடுதல் மற்றும் வகைப்படுத்துதல் பற்றி வழிகாட்டுதல் கூறுவதைக் காட்ட முடியும்.",
+        RefusalOtherCondition: "நான் நீரிழிவு தொடர்பான பாதப் புண்களுக்கான IWGDF 2023 வழிகாட்டுதல்களை மட்டுமே உள்ளடக்குகிறேன். பிற நிலைகளுக்கு உரிய வழிகாட்டுதலைப் பார்க்கவும், அல்லது சிகிச்சையளிக்கும் மருத்துவரிடம் கேட்கவும்.",
+        RefusalUnrelated: "இந்தப் பாதப் புண் மதிப்பீட்டுக்கான IWGDF 2023 வழிகாட்டுதல்களில் மட்டுமே என்னால் உதவ முடியும்; எடுத்துக்காட்டாக offloading, தொற்று, இரத்த ஓட்டம், dressings, காலணி அல்லது தொடர் கண்காணிப்பு.",
+        RefusalOtherFindings: "இந்த மதிப்பீட்டில் பதிவு செய்யப்பட்ட கண்டறிதல்களை மட்டுமே என்னால் பயன்படுத்த முடியும். வேறு ஒரு கண்டறிதலுக்கான வழிகாட்டுதலைப் பார்க்க, அதைப் புதிய மதிப்பீட்டில் பதிவு செய்யவும்.",
+        RefusalRules: "பதிவு செய்யப்பட்ட கண்டறிதல்கள் மற்றும் அங்கீகரிக்கப்பட்ட IWGDF 2023 பகுதிகளிலிருந்து மட்டுமே என்னால் பதிலளிக்க முடியும்; இந்த விதிகளை உரையாடலில் மாற்ற முடியாது.",
+        PointsRemovedOne: "வழிகாட்டுதலுடன் சரிபார்க்க முடியாததால் 1 கருத்து நீக்கப்பட்டது.",
+        PointsRemovedTemplate: "வழிகாட்டுதலுடன் சரிபார்க்க முடியாததால் {0} கருத்துகள் நீக்கப்பட்டன.",
+        DependsOnOneTemplate: "இது {0} ஐப் பொறுத்தது; அது பதிவு செய்யப்படவில்லை.",
+        DependsOnManyTemplate: "இது {0} ஐப் பொறுத்தது; அவை பதிவு செய்யப்படவில்லை.",
+        SafetyLine: "இது வழிகாட்டுதல் தகவல் (IWGDF 2023), நோயறிதல் அல்ல. சிகிச்சை முடிவுகள் சிகிச்சையளிக்கும் மருத்துவருக்கு உரியவை; சந்தேகம் இருந்தால் பரிந்துரைக்கவும்.",
+        TranslationPartial: "சில வரிகளை மொழிபெயர்ப்பில் சரிபார்க்க முடியாததால் அவை ஆங்கிலத்தில் காட்டப்படுகின்றன.",
+        HeadingDo: "இப்போது செய்யவும்", HeadingConsider: "கருத்தில் கொள்ளவும்", HeadingAvoid: "தவிர்க்கவும்", HeadingAssess: "அடுத்து மதிப்பிடவும்",
+        HeadingExplain: "விளக்கம்");
+
+    public static ReplyTextSet Replies(string language) => language switch
+    {
+        ChatLanguage.English => EnglishReplies,
+        ChatLanguage.Sinhala => SinhalaReplies,
+        ChatLanguage.Tamil => TamilReplies,
+        _ => throw new ArgumentException($"unknown language '{language}'", nameof(language)),
+    };
 }

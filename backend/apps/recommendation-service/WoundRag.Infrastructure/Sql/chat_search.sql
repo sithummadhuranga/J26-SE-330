@@ -3,10 +3,11 @@
 -- value recorded for its field (@leaves, {"field": [values]}); a rule on a field with no recorded value never
 -- passes. So whatever query the model writes, a passage the answer withheld or that does not apply never comes
 -- back (demo decision 49, decision 88). Lexical only: the dense arm needs a vector for free text, which would be a
--- paid embedding call per question; it is not built.
+-- paid embedding call per question; it is not built. mentioned_fields (never gating) goes with each passage for chat v3's
+-- depends-on notice.
 
 WITH pool AS (
-    SELECT g.chunk_id, g.chunk_hash, g.text, g.tsv
+    SELECT g.chunk_id, g.chunk_hash, g.text, g.tsv, g.mentioned_fields
     FROM rag.guideline_chunks g
     WHERE g.corpus_version = @version
       AND g.chunk_type = ANY (@types)
@@ -19,7 +20,8 @@ text_query AS (
 )
 SELECT p.chunk_id   AS "ChunkId",
        p.chunk_hash AS "ChunkHash",
-       p.text       AS "Text"
+       p.text       AS "Text",
+       p.mentioned_fields AS "MentionedFields"
 FROM pool p CROSS JOIN text_query t
 WHERE p.tsv @@ t.q
 ORDER BY ts_rank_cd(p.tsv, t.q) DESC, p.chunk_id COLLATE "C"
