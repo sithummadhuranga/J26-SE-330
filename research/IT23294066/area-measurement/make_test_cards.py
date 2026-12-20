@@ -60,12 +60,12 @@ def build_card(name, area_mm2):
 def build_pages():
     """(pages, counted areas). Four cards to a page; the seventh place holds the scale bar and the instructions."""
     cards = [build_card(*c) for c in CARDS]
-    info = Image.new("RGB", cards[0][0].size, (255, 255, 255))
+    info = Image.new("RGB", (2 * cards[0][0].width, cards[0][0].height), (255, 255, 255))      # the last row of page 2
     d = ImageDraw.Draw(info)
-    _scale_bar(d, 2.0, 30.0, _font(2.2))
+    _scale_bar(d, 30.0, 30.0, _font(2.2))             # well inside the paper: printers leave the edge blank
     for i, t in enumerate(("Print at 100% (actual size), colour, matte paper.", "The bar above must be exactly 100 mm.", "Cut the cards apart along the white borders.",
                            "Pipes: wrap the card so that its long side", "runs along the pipe, tight and without folds.")):
-        d.text((px(6), px(45 + 6 * i)), t, fill=(0, 0, 0), font=_font(3.2))
+        d.text((px(30), px(45 + 6 * i)), t, fill=(0, 0, 0), font=_font(3.2))
     tiles, pages = [c[0] for c in cards] + [info], []
     for k in range(0, len(tiles), 4):
         page = Image.new("RGB", (px(A4_MM[0]), px(A4_MM[1])), (255, 255, 255))

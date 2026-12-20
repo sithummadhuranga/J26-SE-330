@@ -56,6 +56,10 @@ class CardTest(unittest.TestCase):
         pages, areas = TC.build_pages()
         self.assertEqual((len(pages), len(areas)), (2, 6))
         self.assertTrue(all(p.size == (4961, 7016) for p in pages))
+        bar = np.array(pages[1])[int((297 / 2 + 30.3) * TC.PX_PER_MM)].sum(axis=1) < 60                 # a row through the bar
+        x = np.nonzero(bar)[0] / TC.PX_PER_MM
+        self.assertAlmostEqual(x[-1] - x[0], 100.0, delta=0.4)
+        self.assertTrue(x[0] > 15 and x[-1] < 195)
         for key, a in areas.items():
             self.assertAlmostEqual(a / float(key.split("_")[-1]), 1.0, delta=0.006)
 
