@@ -1,0 +1,105 @@
+import math
+import unittest
+
+import cv2
+import numpy as np
+
+import common  # noqa: F401
+import analyse_test_cards as AC
+import curved_surface as CS
+import make_test_cards as TC
+import measure_test_cards as MC
+import reference_layouts as RL
+from area_simulation import lin_srgb, srgb_lin
+
+
+def photo_of(name, area, diameter=None, tilt=0.0, direction=0.0, noise=2.0):
+    """A simulated phone photo of the card exactly as it is printed, and its true red area."""
+    img, true = TC.build_card(name, area)
+    lin = srgb_lin(np.array(img).astype(np.float32) / 255).astype(np.float32)
+    lin = cv2.GaussianBlur(cv2.resize(lin, None, fx=20 / TC.PX_PER_MM, fy=20 / TC.PX_PER_MM, interpolation=cv2.INTER_AREA), (0, 0), 1)
+    ph = cv2.GaussianBlur(CS.photograph(lin, lin.shape[1] / (img.width / TC.PX_PER_MM), diameter, tilt, direction) * 0.8, (0, 0), 1)
+    rgb = lin_srgb(np.clip(ph, 0, 1)) * 255 + np.random.default_rng(0).normal(0, noise, ph.shape)
+    return np.clip(rgb, 0, 255).astype(np.uint8), true
+
+
+class CurveTest(unittest.TestCase):
+    def test_points_on_the_cylinder_lie_where_hand_geometry_puts_them(self):
+        p, seen = CS.project(np.array([[0.0, 0.0], [31.5 * math.pi / 6, 10.0]]), 63.0)
+        dist = RL.FOCAL_PX / 10
+        z = dist + 31.5 * (1 - math.cos(math.pi / 6))                       # 30 degrees round a 63 mm pipe
+        self.assertTrue(seen)
+        self.assertTrue(np.allclose(p[0], (RL.IMAGE_W / 2, RL.IMAGE_H / 2)))
+        self.assertTrue(np.allclose(p[1] - p[0], RL.FOCAL_PX * np.array([31.5 * 0.5, 10.0]) / z))
+        self.assertFalse(CS.project(np.array([[60.0, 0.0]]), 63.0)[1])          # round the back
+
+    def test_a_very_large_cylinder_is_flat_and_flat_has_no_error(self):
+        a, _ = CS.project(np.array([[20.0, 30.0]]), None, 20, 50)
+        b, _ = CS.project(np.array([[20.0, 30.0]]), 1e7, 20, 50)
+        self.assertTrue(np.allclose(a, b, atol=1e-2))
+        for name in CS.ARRANGEMENTS:
+            e = CS.errors_pct(name, 400.0, None, 5, np.random.default_rng(0), finder_error=False)
+            self.assertLess(np.abs(e).max(), 1e-6)
+
+    def test_the_photograph_shows_a_point_where_project_puts_it(self):
+        card = np.zeros((1200, 1000, 3), np.float32)
+        cv2.circle(card, (700, 300), 12, (1, 1, 1), -1)
+        at = np.array([[(700 - 499.5) / 10, (300 - 599.5) / 10]])
+        for d in (None, 63.0):
+            img = CS.photograph(card, 10.0, d, 15.0, 60.0)[..., 0]
+            ys, xs = np.nonzero(img > 0.5)
+            self.assertTrue(np.allclose([xs.mean(), ys.mean()], CS.project(at, d, 15.0, 60.0)[0][0], atol=1.0))
+
+
+class CardTest(unittest.TestCase):
+    def test_six_cards_with_true_sizes(self):
+        pages, areas = TC.build_pages()
+        self.assertEqual((len(pages), len(areas)), (2, 6))
+        self.assertTrue(all(p.size == (4961, 7016) for p in pages))
+        for key, a in areas.items():
+            self.assertAlmostEqual(a / float(key.split("_")[-1]), 1.0, delta=0.006)
+
+    def test_a_flat_photo_of_the_printed_card_is_identified_and_measured_within_half_a_percent(self):
+        for name in TC.TESTED:
+            rgb, true = photo_of(name, 400.0, tilt=20.0, direction=70.0)
+            r = MC.measure(rgb, {f"{name}_400": true})
+            self.assertEqual((r["status"], r["arrangement"], r["nominal"]), ("ok", name, 400.0))
+            self.assertLess(abs(r["error_pct"]), 0.5, name)
+
+    def test_on_a_pipe_both_references_are_found_and_the_strips_in_line_are_closer(self):
+        err = {}
+        for name in TC.TESTED:
+            rgb, true = photo_of(name, 400.0, 63.0)
+            r = MC.measure(rgb, {f"{name}_400": true})
+            self.assertEqual((r["status"], r["arrangement"]), ("ok", name))
+            err[name] = abs(r["error_pct"])
+        self.assertLess(err["strips_inline"], err["sticker"])
+
+    def test_a_photo_without_a_card_says_so(self):
+        self.assertEqual(MC.measure(np.full((600, 800, 3), 120, np.uint8), {})["status"], "no red disc")
+
+
+class AnalysisTest(unittest.TestCase):
+    def rows(self, sticker, strips):
+        return [dict(status="ok", phone=p, condition=c, nominal=str(a), arrangement=n, error_pct=str(s * (v + 0.1 * k + 0.01 * a / 100)))
+                for p in "xy" for c in AC.FLAT + AC.CURVED for a in (100.0, 400.0, 1000.0) for k, s in ((0, 1), (1, -1))
+                for n, v in ((AC.A, sticker[c in AC.CURVED]), (AC.B, strips[c in AC.CURVED]))]
+
+    def test_the_verdicts_follow_the_written_rules(self):
+        v = AC.verdicts(self.rows((1.0, 12.0), (1.5, 3.0)))
+        self.assertEqual((v["curved_better"], v["flat_not_worse"]), (True, True))
+        self.assertAlmostEqual(v["curved"][0], -9.0)
+        v = AC.verdicts(self.rows((1.0, 3.0), (3.5, 3.0)))
+        self.assertEqual((v["curved_better"], v["flat_not_worse"]), (False, False))
+
+    def test_the_interval_is_the_textbook_one(self):
+        d = np.arange(12.0)
+        m, lo, hi = AC.interval(d)
+        self.assertAlmostEqual(m, 5.5)
+        self.assertAlmostEqual(hi - m, 2.201 * d.std(ddof=1) / math.sqrt(12))
+        with self.assertRaises(ValueError):
+            AC.interval(np.array([1.0]))
+
+
+if __name__ == "__main__":
+    unittest.main()
