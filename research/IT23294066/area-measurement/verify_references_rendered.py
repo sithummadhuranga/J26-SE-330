@@ -1,14 +1,17 @@
 """The real finders on rendered photos: the two strips (strip_finder.py) against the 50 mm sticker (sticker_finder.py).
 
-Plan and decision rule: experiments/2026-12-15_rendered_references.md, written before the first run. Every photo pair
+Plans and decision rule: experiments/2026-12-15_rendered_references.md, _3b.md and 2026-12-20_rendered_references_3c.md,
+each written before its run. Every photo pair
 shares its photo settings (paired comparison); only the reference on the skin differs.
 
-    python verify_references_rendered.py --out results.json [--per-cell 20] [--seed 0]
+    python verify_references_rendered.py --out results.json [--per-cell 20] [--seed 0] [--workers 1]
 """
 import argparse
 import json
 import math
 import sys
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -115,18 +118,27 @@ def measure_sticker(p):
     return out
 
 
-def run(per_cell, seed, skins=SKINS, tilts=TILTS, log=print):
+def run_cell(per_cell, seed, skin, tilt):
+    """All photo pairs of one skin tone and tilt. The cell's random stream depends only on the seed, the skin and the tilt."""
+    rng = np.random.default_rng([seed, SKINS.index(skin), TILTS.index(tilt)])
     rows = []
-    for isk, skin in enumerate(skins):
-        for it, tilt in enumerate(tilts):
-            rng = np.random.default_rng([seed, isk, it])
-            for n in range(per_cell):
-                st = draw_settings(rng)
-                rows.append(dict(skin=skin, tilt=tilt, n=n, settings=st,
-                                 strips=measure_strips(photo(strips_scene(st), skin, tilt, st)),
-                                 sticker=measure_sticker(photo(sticker_scene(st), skin, tilt, st))))
-            log(f"  {skin:6s} tilt {tilt:4.0f}: strips detected {sum(r['strips']['detected'] for r in rows[-per_cell:])}/{per_cell}, "
-                f"sticker {sum(r['sticker']['detected'] for r in rows[-per_cell:])}/{per_cell}")
+    for n in range(per_cell):
+        st = draw_settings(rng)
+        rows.append(dict(skin=skin, tilt=tilt, n=n, settings=st,
+                         strips=measure_strips(photo(strips_scene(st), skin, tilt, st)),
+                         sticker=measure_sticker(photo(sticker_scene(st), skin, tilt, st))))
+    return rows
+
+
+def run(per_cell, seed, skins=SKINS, tilts=TILTS, log=print, workers=1):
+    """Every cell in a fixed order; `workers` processes share the cells, which does not change any number."""
+    cells = [(per_cell, seed, skin, tilt) for skin in skins for tilt in tilts]
+    rows = []
+    with (ProcessPoolExecutor(workers) if workers > 1 else nullcontext()) as pool:
+        for (_, _, skin, tilt), part in zip(cells, (pool.map if pool else map)(run_cell, *zip(*cells))):
+            rows += part
+            log(f"  {skin:6s} tilt {tilt:4.0f}: strips detected {sum(r['strips']['detected'] for r in part)}/{per_cell}, "
+                f"sticker {sum(r['sticker']['detected'] for r in part)}/{per_cell}")
     return rows
 
 
@@ -166,8 +178,9 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--per-cell", type=int, default=20)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--workers", type=int, default=1, help="processes sharing the cells; the numbers do not depend on it")
     a = ap.parse_args(argv)
-    rows = run(a.per_cell, a.seed)
+    rows = run(a.per_cell, a.seed, workers=a.workers)
     report(rows)
     d = decide(rows)
     print("\naccuracy by tilt (pairs with both detected): " + "; ".join(

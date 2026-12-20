@@ -91,6 +91,29 @@ def add_sticker(scene, centre_mm, angle_deg, margin_mm=STICKER_MARGIN_MM):
     scene.marker_quads.append(outer)
 
 
+def coverage(poly, shape):
+    """How much of each pixel a convex polygon covers (0 to 1), as (array over the polygon's bounding box, (x0, y0)).
+    Pixel centres lie on whole numbers. Computed from the signed distance to the edges, so the drawn shape has the
+    polygon's own area. cv2.fillPoly is not used: it also paints the boundary pixels, so every edge came out 0.45 px
+    (LINE_8) to 0.68 px (LINE_AA) too far out, +0.85% on a 400 mm2 wound mask."""
+    p = np.asarray(poly, float)
+    edge = np.roll(p, -1, axis=0) - p
+    turn = edge[:, 0] * np.roll(edge, -1, axis=0)[:, 1] - edge[:, 1] * np.roll(edge, -1, axis=0)[:, 0]
+    if not (np.all(turn >= 0) or np.all(turn <= 0)):
+        raise ValueError("only convex polygons can be drawn")
+    sign = 1.0 if turn.sum() > 0 else -1.0
+    x0, y0 = np.maximum(np.floor(p.min(axis=0)).astype(int) - 1, 0)
+    x1, y1 = np.minimum(np.ceil(p.max(axis=0)).astype(int) + 2, (shape[1], shape[0]))
+    if x1 <= x0 or y1 <= y0:
+        return np.zeros((0, 0), np.float32), (int(x0), int(y0))
+    xs, ys = np.arange(x0, x1, dtype=np.float32), np.arange(y0, y1, dtype=np.float32)[:, None]
+    inside = np.full((y1 - y0, x1 - x0), np.inf, np.float32)      # distance to the nearest edge line, positive inside
+    for (px, py), (dx, dy) in zip(p, edge):
+        n = math.hypot(dx, dy)
+        np.minimum(inside, ((ys - py) * (sign * dx / n) - (xs - px) * (sign * dy / n)).astype(np.float32), out=inside)
+    return np.clip(inside + 0.5, 0.0, 1.0), (int(x0), int(y0))
+
+
 @dataclass(frozen=True)
 class Photo:
     rgb: np.ndarray               # 3000 x 4000 x 3 uint8
@@ -102,18 +125,20 @@ class Photo:
 
 def render(scene, skin_rgb, wound_area_mm2=400.0, tilt_deg=0.0, direction_deg=0.0, px_per_mm=10.0, gain=1.0,
            white_balance=(1.0, 1.0, 1.0), blur_px=0.8, noise=2.0, jpeg_quality=None, seed=0):
-    canvas = np.zeros((int(PLANE_MM[1] * PLANE_PPM), int(PLANE_MM[0] * PLANE_PPM), 3), np.uint8)
-    canvas[:] = skin_rgb
+    light = lambda rgb: srgb_lin(np.asarray(rgb, np.float32) / 255.0).astype(np.float32)
+    lin = np.empty((int(PLANE_MM[1] * PLANE_PPM), int(PLANE_MM[0] * PLANE_PPM), 3), np.float32)
+    lin[:] = light(skin_rgb)
     a = np.linspace(0, 2 * math.pi, 720, endpoint=False)
     rad = RL.radius_for_area(wound_area_mm2)
     wound = np.c_[CENTRE[0] + rad * np.cos(a), CENTRE[1] + rad * np.sin(a)]
     for poly, colour in [(wound, (150, 30, 40))] + scene.polys:
-        cv2.fillPoly(canvas, [np.round(poly * PLANE_PPM * 16).astype(np.int32)], colour, lineType=cv2.LINE_AA, shift=4)
+        cov, (x0, y0) = coverage(poly * PLANE_PPM, lin.shape)
+        part = lin[y0:y0 + cov.shape[0], x0:x0 + cov.shape[1]]
+        part += cov[..., None] * (light(colour) - part)
     to_canvas = np.diag([PLANE_PPM, PLANE_PPM, 1.0])
     cam = RL.camera_homography(tilt_deg, direction_deg, px_per_mm) @ np.array([[1, 0, -CENTRE[0]], [0, 1, -CENTRE[1]], [0, 0, 1]])
-    lin = srgb_lin(canvas.astype(np.float32) / 255.0).astype(np.float32)
     lin = cv2.GaussianBlur(lin, (0, 0), 0.5 * PLANE_PPM / px_per_mm)                    # no aliasing when shrinking
-    bg = tuple(float(v) for v in srgb_lin(np.array(skin_rgb, np.float32) / 255.0))
+    bg = tuple(float(v) for v in light(skin_rgb))
     lin = cv2.warpPerspective(lin, cam @ np.linalg.inv(to_canvas), (RL.IMAGE_W, RL.IMAGE_H), flags=cv2.INTER_LINEAR,
                               borderMode=cv2.BORDER_CONSTANT, borderValue=bg)
     lin = lin * (gain * np.asarray(white_balance, np.float32))
@@ -124,6 +149,7 @@ def render(scene, skin_rgb, wound_area_mm2=400.0, tilt_deg=0.0, direction_deg=0.
     if jpeg_quality is not None:
         ok, enc = cv2.imencode(".jpg", cv2.cvtColor(img, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, int(jpeg_quality)])
         img = cv2.cvtColor(cv2.imdecode(enc, cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
-    mask = np.zeros((RL.IMAGE_H, RL.IMAGE_W), np.uint8)
-    cv2.fillPoly(mask, [np.round(RL.apply(cam, wound) * 16).astype(np.int32)], 1, shift=4)
-    return Photo(img, mask.astype(bool), RL.polygon_area(wound), [RL.apply(cam, q) for q in scene.marker_quads], cam)
+    mask = np.zeros((RL.IMAGE_H, RL.IMAGE_W), bool)                  # the pixels whose centre lies inside the outline
+    cov, (x0, y0) = coverage(RL.apply(cam, wound), mask.shape)
+    mask[y0:y0 + cov.shape[0], x0:x0 + cov.shape[1]] = cov >= 0.5
+    return Photo(img, mask, RL.polygon_area(wound), [RL.apply(cam, q) for q in scene.marker_quads], cam)

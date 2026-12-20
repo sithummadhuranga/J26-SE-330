@@ -51,6 +51,10 @@ class RunTest(unittest.TestCase):
         self.assertLess(abs(r["sticker"]["area_err"]), 5.0)
         self.assertEqual(len(r["strips"]["corner_err"]), 4)
 
+    def test_the_number_of_processes_does_not_change_any_number(self):
+        kw = dict(skins=("light", "dark"), tilts=(30.0,), log=lambda *a: None)
+        self.assertEqual(V.run(1, 5, workers=1, **kw), V.run(1, 5, workers=2, **kw))
+
 
 if __name__ == "__main__":
     unittest.main()
