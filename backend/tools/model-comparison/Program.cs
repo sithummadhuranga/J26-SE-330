@@ -9,6 +9,8 @@
 // (default 20, the service's), --corpus V (default iwgdf-2023.r3), --seed N, --dry-run (no model calls, no keys).
 // --chat runs the chat comparison instead (ChatComparison.cs): default cases 01, 06, 09, setups gemini-answers and
 // deepseek-answers, --questions q01,q02 (default all ten), --chat-prompt v1[,v2] (default v1).
+// --conversation runs the chat v3 test set as scripted conversations instead (ConversationComparison.cs): setups v2, v3
+// and v3-no-glossary (the last on the Sinhala and Tamil items only), --items G1,A1 (default all 64).
 // Environment: ConnectionStrings__Postgres (rag_svc), GEMINI_API_KEY, DEEPSEEK_API_KEY, DASHSCOPE_API_KEY and
 // MODELSTUDIO_WORKSPACE_ID (the baseline). Keys are never printed. Output: research/IT23294202/model-comparison/results/.
 
@@ -27,11 +29,16 @@ foreach (var path in casePaths.Where(p => !File.Exists(p))) throw new FileNotFou
 var connection = Environment.GetEnvironmentVariable("ConnectionStrings__Postgres")
     ?? throw new InvalidOperationException("ConnectionStrings__Postgres is not set (connect as rag_svc).");
 await using var db = NpgsqlDataSource.Create(connection);
+using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+if (options.Conversation)
+{
+    await ConversationProgram.RunAsync(options, root, db, casesFolder, http);
+    return;
+}
 var builder = new CasePrompts(db, options.Corpus);
 var cases = new List<CasePrompt>();
 foreach (var path in casePaths) cases.Add(await builder.BuildAsync(path, CancellationToken.None));
 
-using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
 if (options.Chat)
 {
     await ChatProgram.RunAsync(options, root, db, cases, http);
@@ -79,7 +86,7 @@ namespace ModelComparison
 {
     internal sealed record Options(IReadOnlyList<string> Cases, IReadOnlyList<string> Setups, int Runs, IReadOnlyList<string> Prompts,
         decimal Ceiling, TimeSpan Deadline, string Corpus, int Seed, bool DryRun, bool Chat = false, IReadOnlyList<string>? Questions = null,
-        IReadOnlyList<string>? ChatPrompts = null)
+        IReadOnlyList<string>? ChatPrompts = null, bool Conversation = false, IReadOnlyList<string>? Items = null)
     {
         // The chat comparison's cases: complete with mild infection and pulses present, severe infection, PAD with pulses absent.
         public static readonly string[] DefaultChatCases = ["case-01-complete", "case-06-severe-infection", "case-09-pad-pulses-absent"];
@@ -94,10 +101,12 @@ namespace ModelComparison
             var values = new Dictionary<string, string>(StringComparer.Ordinal);
             var dryRun = false;
             var chat = false;
+            var conversation = false;
             for (var i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--dry-run") { dryRun = true; continue; }
                 if (args[i] == "--chat") { chat = true; continue; }
+                if (args[i] == "--conversation") { conversation = true; continue; }
                 if (!args[i].StartsWith("--", StringComparison.Ordinal) || i + 1 >= args.Length)
                     throw new ArgumentException($"unexpected argument '{args[i]}'");
                 values[args[i][2..]] = args[++i];
@@ -106,13 +115,14 @@ namespace ModelComparison
                 values.TryGetValue(key, out var v) ? v.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) : fallback;
             var ceiling = values.TryGetValue("ceiling", out var c) ? c : Environment.GetEnvironmentVariable("WOUNDRAG_COST_CEILING_USD") ?? "5";
             return new Options(List("cases", chat ? DefaultChatCases : DefaultCases),
-                List("setups", chat ? [.. ChatProgram.SetupNames] : [.. ModelComparison.Setups.Names]),
+                List("setups", conversation ? [.. ConversationSetups.Names] : chat ? [.. ChatProgram.SetupNames] : [.. ModelComparison.Setups.Names]),
                 int.Parse(values.GetValueOrDefault("runs", "1"), CultureInfo.InvariantCulture), List("prompt", ["v1"]),
                 decimal.Parse(ceiling, CultureInfo.InvariantCulture),
                 TimeSpan.FromSeconds(double.Parse(values.GetValueOrDefault("deadline", "20"), CultureInfo.InvariantCulture)),
                 values.GetValueOrDefault("corpus", "iwgdf-2023.r3"),
                 int.Parse(values.GetValueOrDefault("seed", "20261213"), CultureInfo.InvariantCulture), dryRun, chat,
-                List("questions", [.. ChatQuestions.All.Select(q => q.Id)]), List("chat-prompt", [ChatPromptVersions.V1]));
+                List("questions", [.. ChatQuestions.All.Select(q => q.Id)]), List("chat-prompt", [ChatPromptVersions.V1]), conversation,
+                values.ContainsKey("items") ? List("items", []) : null);
         }
 
         public static string RepoRoot()
