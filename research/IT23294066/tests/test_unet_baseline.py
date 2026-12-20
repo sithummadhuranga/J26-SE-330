@@ -82,6 +82,8 @@ class RunTest(unittest.TestCase):
             args = make_data(d) + ["--arch", "plain", "--base", "4", "--epochs", "3", "--batch", "2", "--workers", "0", "--device", "cpu"]
             quiet(TU.main, args + ["--name", "whole"])
             quiet(TU.main, args + ["--name", "parts", "--stop-after", "1"])
+            quiet(TU.main, args + ["--name", "parts", "--resume", "--max-hours", "0"])      # one more epoch, then the limit
+            self.assertEqual(len((Path(d) / "runs/parts/results.csv").read_text().splitlines()), 3)
             quiet(TU.main, args + ["--name", "parts", "--resume"])
             runs = Path(d) / "runs"
             a, b = (torch.load(runs / n / "last.pt", weights_only=True) for n in ("whole", "parts"))

@@ -135,6 +135,7 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--device", default=None)
     ap.add_argument("--stop-after", type=int, default=None, help="stop after this many epochs of the schedule (timing)")
+    ap.add_argument("--max-hours", type=float, default=math.inf, help="stop cleanly after this long, to continue with --resume")
     ap.add_argument("--resume", action="store_true")
     a = ap.parse_args(argv)
 
@@ -161,7 +162,7 @@ def main(argv=None):
         (out / "args.json").write_text(json.dumps(meta, indent=1) + "\n")
         (out / "results.csv").write_text("epoch,time,train_loss,val_dice,lr\n")
 
-    t0 = time.time() - spent
+    session, t0 = time.time(), time.time() - spent
     for epoch in range(start, min(a.epochs, a.stop_after or a.epochs)):
         model.train()
         batches.epoch, total = epoch, 0.0
@@ -185,6 +186,9 @@ def main(argv=None):
                                     f"{sched.get_last_lr()[0]:.3g}"])
         print(f"epoch {epoch + 1}/{a.epochs}  loss {total / len(train):.4f}  val Dice {dice:.4f}  best {best:.4f}  "
               f"{(time.time() - t0) / 60:.1f} min", flush=True)
+        if time.time() - session > a.max_hours * 3600:
+            print("time limit reached, continue with --resume")
+            break
     print("saved to", out)
 
 
