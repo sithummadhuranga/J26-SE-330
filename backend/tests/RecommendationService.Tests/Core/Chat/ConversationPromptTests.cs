@@ -19,14 +19,28 @@ public class ConversationPromptTests
     private static PastTurn Answered(int n) => new($"question {n}", ChatOutcome.Answered, [new AnswerItem($"point {n}", ["S1"])],
         Talk: $"talk {n}", Kinds: [PointKind.Do]);
 
-    // Approved by the author on 20 Dec 2026 (chat-v3/02-prompts-v3.md, prompt A).
+    // v3.1 (after R3, 20 Dec 2026) is in use; v3 (approved 20 Dec 2026, prompt A) is kept unchanged as R3's record.
     [Fact]
-    public void The_instructions_are_the_approved_v3_text()
+    public void The_instructions_are_v31_and_v3_is_kept_unchanged()
     {
         static string Sha(string text) =>
             Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
-        Assert.Equal("83ee101d75b3504fc9ec840d10e8b73844435323fcfe4564ac5ca4fd561d54f2", Sha(ConversationPrompt.Instructions));
+        Assert.Equal("354319cdea12361bcea544b13f0de7da2d5f91640ebd60237a41143ac1678c2b", Sha(ConversationPrompt.Instructions));
+        Assert.Equal("83ee101d75b3504fc9ec840d10e8b73844435323fcfe4564ac5ca4fd561d54f2", Sha(ConversationPrompt.InstructionsV3));
         Assert.DoesNotContain("\r", ConversationPrompt.Instructions);
+    }
+
+    // The three changes of v3.1, and nothing else: v3.1 is v3 with these lines changed or added.
+    [Fact]
+    public void V31_changes_only_the_reason_line_the_avoid_kind_and_the_ulcer_conditions()
+    {
+        var v3 = ConversationPrompt.InstructionsV3.Split('\n');
+        var v31 = ConversationPrompt.Instructions.Split('\n');
+        Assert.Contains(v31, l => l.Contains("with any other TYPE write no REASON line", StringComparison.Ordinal));
+        Assert.Contains(v31, l => l.Contains("is AVOID, never DO or CONSIDER", StringComparison.Ordinal));
+        Assert.Contains("are conditions too", ConversationPrompt.Instructions);
+        Assert.Equal(8, v31.Except(v3).Count());
+        Assert.Equal(4, v3.Except(v31).Count());
     }
 
     [Fact]

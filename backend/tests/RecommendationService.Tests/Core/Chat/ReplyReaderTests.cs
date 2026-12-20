@@ -44,6 +44,28 @@ public class ReplyReaderTests
         Assert.Single(r.Points);
     }
 
+    // R3: "REASON:" (empty, or any value) right after TYPE on a reply that is not a refusal is skipped, never read.
+    [Theory]
+    [InlineData("TYPE: answer\nREASON:\nTALK: Here.\nDO: Do it [S1]")]
+    [InlineData("TYPE: answer\nREASON: other\nTALK: Here.\nDO: Do it [S1]")]
+    [InlineData("TYPE: answer\nREASON: dose\nDO: Do it [S1]")]
+    public void A_reason_line_right_after_the_type_of_an_answer_is_ignored(string text)
+    {
+        var r = Read(text);
+        Assert.Equal(ReplyKind.Answer, r.Kind);
+        Assert.Null(r.Reason);
+        Assert.Single(r.Points);
+    }
+
+    [Theory]
+    [InlineData("TYPE: answer\nTALK: Here.\nREASON:\nDO: Do it [S1]", "line 3: not a point line")]
+    [InlineData("TYPE: chat\nREASON:\nREASON:\nTALK: Hi.", "line 3: not a point line")]
+    public void A_reason_line_anywhere_else_is_still_outside_the_format(string text, string problem)
+    {
+        var r = Read(text);
+        Assert.Equal((ReplyKind.Rejected, problem), (r.Kind, r.Problem));
+    }
+
     [Fact]
     public void A_chat_reply_is_talk_only()
     {

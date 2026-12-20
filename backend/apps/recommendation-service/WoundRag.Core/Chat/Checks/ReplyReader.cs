@@ -44,7 +44,10 @@ public static class ReplyReader
         }
         var kind = type switch { TypeAnswer => ReplyKind.Answer, TypeChat => ReplyKind.Chat, _ => ReplyKind.Clarify };
 
-        var next = 1;
+        // R3 (20 Dec 2026): DeepSeek copied the format list and wrote an empty "REASON:" (once "REASON: other") under
+        // an answer in 5 of 64 turns. A reason is only read with out_of_scope and never shown, so a REASON line right
+        // after TYPE is skipped here; anywhere else it is still outside the format.
+        var next = lines.Count > 1 && Value(lines[1].Text, "REASON") is not null ? 2 : 1;
         string? talk = null;
         if (next < lines.Count && Value(lines[next].Text, "TALK") is { } t)
         {

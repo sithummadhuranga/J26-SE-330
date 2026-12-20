@@ -16,8 +16,9 @@ using WoundRag.Infrastructure.Chat;
 
 namespace ModelComparison;
 
-// Engine: v2 or v3. Glossary applies to v3's translation prompts.
-public sealed record ConversationSetup(string Name, string Engine, IChatModel Answering, IChatModel Verifying, bool Glossary = true);
+// Engine: v2 or v3. Instructions: v3's answering prompt (null: the one in use). Glossary applies to v3's translation prompts.
+public sealed record ConversationSetup(string Name, string Engine, IChatModel Answering, IChatModel Verifying, bool Glossary = true,
+    string? Instructions = null);
 
 public sealed record PointRecord(string Kind, string Text, IReadOnlyList<string> Cite);
 
@@ -33,9 +34,11 @@ public static class ConversationSetups
 {
     public const string V2 = "v2";
     public const string V3 = "v3";
+    public const string V31 = "v3.1";
     public const string V3NoGlossary = "v3-no-glossary";
 
-    public static readonly string[] Names = [V2, V3, V3NoGlossary];
+    // v3 and v3-no-glossary keep prompt v3, as R3 ran them; v3.1 is the prompt in use since the R3 fixes.
+    public static readonly string[] Names = [V2, V3, V31, V3NoGlossary];
 
     // The glossary is measured on the Sinhala and Tamil items only (plan section 8, stage B).
     public static bool Runs(string setup, TestItem item) => setup != V3NoGlossary || item.Group == "L";
@@ -84,7 +87,8 @@ public sealed class ConversationComparison(NpgsqlDataSource db, Ledger ledger)
             var clock = Stopwatch.StartNew();
             var turn = setup.Engine == ConversationSetups.V2
                 ? await new ChatTurnEngine([setup.Answering, setup.Verifying], ChatPrompt.Instructions).RunAsync(input, pack, search, ct)
-                : await new ConversationEngine([setup.Answering, setup.Verifying], glossary: setup.Glossary).RunAsync(input, pack, search, ct);
+                : await new ConversationEngine([setup.Answering, setup.Verifying], setup.Instructions ?? ConversationPrompt.Instructions, setup.Glossary)
+                    .RunAsync(input, pack, search, ct);
             var latency = (int)clock.ElapsedMilliseconds;
 
             var texts = pack.TextByTag.Concat(turn.NewEvidence.Select(e => KeyValuePair.Create(e.Tag, e.Text)))
