@@ -1,11 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://j26-se-330/contracts/rag-chat/0.1-draft",
-  "title": "RAG follow-up chat (DRAFT 0.1, not agreed)",
-  "description": "DRAFT for review with Member 4; not part of contract 1.x and not in contracts/. Bodies of the follow-up chat: POST /v1/chat/sessions takes a sessionRequest and answers with a session (201 new, 200 existing); GET /v1/chat/sessions/{sessionId} answers with a session; POST /v1/chat/sessions/{sessionId}/turns takes a turnRequest and answers with a turn. Errors use the same body as POST /v1/recommendations: {error, message?, fields?}.",
+  "$id": "https://j26-se-330/contracts/rag-chat/0.2-draft",
+  "title": "RAG follow-up chat (DRAFT 0.2, not agreed)",
+  "description": "DRAFT for review with Member 4; not part of contract 1.x and not in contracts/. Bodies of the follow-up chat: POST /v1/chat/sessions takes a sessionRequest and answers with a session (201 new, 200 existing); GET /v1/chat/sessions/{sessionId} answers with a session; POST /v1/chat/sessions/{sessionId}/turns takes a turnRequest and answers with a turn. Errors use the same body as POST /v1/recommendations: {error, message?, fields?}. 0.2-draft (20 Dec 2026, chat v3, decisions 100-103): a turn adds type, reason, talk and headings; a statement adds kind and note; outcomes add chat and clarify. A turn stored before chat v3 has null in each of them.",
   "$defs": {
     "tag": { "type": "string", "pattern": "^S[1-9][0-9]*$" },
     "language": { "enum": ["en", "si", "ta"] },
+    "kind": { "enum": ["do", "consider", "avoid", "assess", "explain", null], "description": "The point's group; null for a turn stored before chat v3." },
     "uuid": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
     "sessionRequest": {
       "type": "object",
@@ -28,10 +29,12 @@
     "statement": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["text", "cite"],
+      "required": ["text", "cite", "kind", "note"],
       "properties": {
         "text": { "type": "string", "minLength": 1 },
-        "cite": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/tag" } }
+        "cite": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/tag" } },
+        "kind": { "$ref": "#/$defs/kind" },
+        "note": { "type": ["string", "null"], "description": "Code's depends-on notice for this point, in the shown language; null when none (always null in english)." }
       }
     },
     "citation": {
@@ -50,17 +53,17 @@
     "turn": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["turn", "question", "removed", "language", "outcome", "shownLanguage", "statements", "english", "message", "notices", "citations", "answeredBy", "createdAt"],
+      "required": ["turn", "question", "removed", "language", "outcome", "shownLanguage", "statements", "english", "message", "notices", "citations", "answeredBy", "createdAt", "type", "reason", "talk", "headings"],
       "properties": {
         "turn": { "type": "integer", "minimum": 1 },
         "question": { "type": "string", "description": "As stored: after names, identifiers, e-mails, dates and long numbers were removed." },
         "removed": { "type": "array", "items": { "enum": ["name", "identifier", "email", "date", "number"] } },
         "language": { "$ref": "#/$defs/language" },
-        "outcome": { "enum": ["answered", "not_covered", "out_of_scope", "blocked", "unavailable"] },
+        "outcome": { "enum": ["answered", "chat", "clarify", "not_covered", "out_of_scope", "blocked", "unavailable"] },
         "shownLanguage": { "$ref": "#/$defs/language" },
-        "statements": { "type": "array", "items": { "$ref": "#/$defs/statement" }, "description": "What is shown; empty unless answered." },
+        "statements": { "type": "array", "items": { "$ref": "#/$defs/statement" }, "description": "What is shown: an answer's points, or a clarify reply's checked ASSESS points; empty otherwise." },
         "english": { "type": "array", "items": { "$ref": "#/$defs/statement" }, "description": "The verified English the statements were translated from." },
-        "message": { "type": ["string", "null"], "description": "Fixed text shown instead of statements; null when answered." },
+        "message": { "type": ["string", "null"], "description": "Fixed text shown instead of statements (a refusal by reason, not covered, blocked, unavailable); null for answered, chat and clarify." },
         "notices": { "type": "array", "items": { "type": "string" } },
         "citations": {
           "type": "object",
@@ -69,7 +72,22 @@
           "additionalProperties": false
         },
         "answeredBy": { "type": ["string", "null"] },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "type": { "enum": ["answer", "chat", "clarify", "out_of_scope", "not_covered", null], "description": "The model's reply type, read by code; null when the turn was blocked or unavailable, or stored before chat v3." },
+        "reason": { "enum": ["dose", "diagnosis", "other_condition", "unrelated", "other_findings", "rules", null], "description": "Why the question is out of scope; the message is code's text for it. Null otherwise." },
+        "talk": { "type": ["string", "null"], "description": "The conversational line above the points, in the shown language: the model's after a check for no clinical claim, or code's neutral line. Null when none." },
+        "headings": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "description": "Code's group headings in the shown language, for the kinds this turn shows; null when it shows no points.",
+          "properties": {
+            "do": { "type": "string", "minLength": 1 },
+            "consider": { "type": "string", "minLength": 1 },
+            "avoid": { "type": "string", "minLength": 1 },
+            "assess": { "type": "string", "minLength": 1 },
+            "explain": { "type": "string", "minLength": 1 }
+          }
+        }
       }
     },
     "session": {

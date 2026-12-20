@@ -56,9 +56,10 @@ public static class ServiceRegistration
         services.AddSingleton<IRequestRepository, PostgresRequestRepository>();
         services.AddSingleton<RecommendationUseCase>();
 
-        // The follow-up chat: the same models, in the same order; the one that did not answer verifies (decision 99).
+        // The follow-up chat (chat v3 since R4): the same models, in the same order; a model of the other family checks
+        // (decision 99), and no model answers when none is left to check it (decision 103).
         services.AddSingleton<IChatRepository, PostgresChatRepository>();
-        services.AddSingleton(sp => new ChatTurnEngine([.. sp.GetRequiredService<GenerationChain>().Generators.OfType<IChatModel>()]));
+        services.AddSingleton(sp => new ConversationEngine([.. sp.GetRequiredService<GenerationChain>().Generators.OfType<IChatModel>()]));
         services.AddSingleton(_ => new ChatRequestReader(ChatContract.FromOutputDirectory()));
         services.AddSingleton<ChatUseCase>();
         return services;

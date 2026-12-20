@@ -12,5 +12,6 @@ public sealed record ChatSession(Guid SessionId, Guid RequestId, Guid CaseId, in
 {
     public EvidencePack Pack() => new(Evidence.Select(e => e.Passage));
 
-    public IReadOnlyList<PastTurn> History() => [.. Turns.Select(t => new PastTurn(t.Question, t.Outcome, t.English))];
+    // Chat v3 shows the model its earlier talk, point kinds and refusal reasons; a turn stored before chat v3 has none.
+    public IReadOnlyList<PastTurn> History() => [.. Turns.Select(t => new PastTurn(t.Question, t.Outcome, t.English, t.Talk, t.Kinds, t.Reason))];
 }

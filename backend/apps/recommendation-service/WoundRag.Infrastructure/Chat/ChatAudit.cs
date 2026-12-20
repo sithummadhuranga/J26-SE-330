@@ -40,6 +40,10 @@ internal static class ChatAudit
             searches = turn.Searches.Count,
             found = turn.Searches.Sum(s => s.Found),
             newEvidence = turn.NewEvidence.Count,
+            replyType = turn.Reply?.Type,
+            reason = turn.Reply?.Reason,
+            talkReplaced = turn.Reply?.TalkReplaced,
+            dropped = turn.Reply?.Dropped.Count ?? 0,
         })));
         return rows;
     }

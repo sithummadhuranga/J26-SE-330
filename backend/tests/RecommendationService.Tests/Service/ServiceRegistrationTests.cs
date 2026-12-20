@@ -66,7 +66,7 @@ public class ServiceRegistrationTests
         Assert.Equal(["deepseek-flash", "gemini-3.8-flash"], chain.Generators.Select(g => g.Model));
         Assert.Equal("low", gemini.ThinkingLevel);
         Assert.Same(chain, services.GetRequiredService<GenerationChain>());
-        Assert.NotNull(services.GetRequiredService<WoundRag.Core.Chat.ChatTurnEngine>());
+        Assert.NotNull(services.GetRequiredService<WoundRag.Core.Chat.ConversationEngine>());
     }
 
     [Fact]

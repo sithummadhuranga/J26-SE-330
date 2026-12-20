@@ -33,7 +33,7 @@ public class ChatUseCaseTests
                 [GateFields.PedalPulses], [InMemoryChatRepository.Passage("S1", "A-R01"), InMemoryChatRepository.Passage("S2", "A-R02")]));
         }
 
-        public ChatUseCase UseCase() => new(Chat, Corpus, new ChatTurnEngine([.. Models]), new ChatRequestReader(Contract),
+        public ChatUseCase UseCase() => new(Chat, Corpus, new ConversationEngine([.. Models]), new ChatRequestReader(Contract),
             new RecommendationSettings("Host=unused", InMemoryCorpus.Version, new GenerationSettings(["deepseek"], TimeSpan.FromSeconds(20), false, null, null)),
             new FixedClock(new DateTimeOffset(2026, 10, 19, 9, 0, 0, TimeSpan.Zero)));
 
@@ -107,8 +107,8 @@ public class ChatUseCaseTests
     {
         var world = new World();
         var sessionId = await world.StartedAsync();
-        world.Models.Add(Model("answerer", new ChatReply(ReplyStatus.Ok, Text: "- Point one [S1]\n- Point two [S2]")));
-        world.Models.Add(Model("verifier", new ChatReply(ReplyStatus.Ok, Text: "1 SUPPORTED\n2 SUPPORTED")));
+        world.Models.Add(Model("answerer", new ChatReply(ReplyStatus.Ok, Text: "TYPE: answer\nTALK: Here is what applies.\nDO: Point one [S1]\nCONSIDER: Point two [S2]")));
+        world.Models.Add(Model("verifier", new ChatReply(ReplyStatus.Ok, Text: "TALK CLEAN\n1 SUPPORTED\n2 SUPPORTED")));
 
         var r = await world.UseCase().AskAsync(sessionId, """{"question": "What applies to offloading?"}""", CancellationToken.None);
 
@@ -121,6 +121,10 @@ public class ChatUseCaseTests
         Assert.Equal("A-R01", (string)turn["citations"]!["S1"]!["chunkId"]!);
         Assert.Contains(turn["notices"]!.AsArray(), n => ((string)n!).Contains("pedal pulses", StringComparison.Ordinal));
         Assert.Single(world.Chat.SavedTurns);
+        Assert.Equal(("answer", "Here is what applies."), ((string)turn["type"]!, (string)turn["talk"]!));
+        Assert.Equal(["do", "consider"], turn["statements"]!.AsArray().Select(s => (string)s!["kind"]!));
+        Assert.Equal(["Do now", "Consider"], turn["headings"]!.AsObject().Select(kv => (string)kv.Value!));
+        Assert.Contains(turn["notices"]!.AsArray(), n => ((string)n!).StartsWith("Guideline information (IWGDF 2023)", StringComparison.Ordinal));
 
         var session = await world.UseCase().GetAsync(sessionId, CancellationToken.None);
         AssertValid("session", session);
@@ -134,7 +138,7 @@ public class ChatUseCaseTests
         var sessionId = await world.StartedAsync();
         var answerer = Model("answerer",
             new ChatReply(ReplyStatus.Ok, ToolCalls: [new ToolCall("c1", GuidelineSearchTool.Name, """{"query": "offloading"}""")]),
-            new ChatReply(ReplyStatus.Ok, Text: "NOT_COVERED"));
+            new ChatReply(ReplyStatus.Ok, Text: "TYPE: not_covered"));
         world.Models.Add(answerer);
         world.Models.Add(Model("verifier"));
 
@@ -165,7 +169,7 @@ public class ChatUseCaseTests
     {
         var world = new World();
         var sessionId = await world.StartedAsync();
-        var answerer = Model("answerer", new ChatReply(ReplyStatus.Ok, Text: "OUT_OF_SCOPE"));
+        var answerer = Model("answerer", new ChatReply(ReplyStatus.Ok, Text: "TYPE: out_of_scope\nREASON: dose"));
         world.Models.Add(answerer);
         world.Models.Add(Model("verifier"));
 
@@ -176,6 +180,56 @@ public class ChatUseCaseTests
         Assert.DoesNotContain("Perera", (string)turn["question"]!);
         Assert.All(answerer.Received.SelectMany(m => m), m => Assert.DoesNotContain("0771234567", m.Content ?? ""));
         Assert.DoesNotContain("Perera", world.Chat.SavedTurns[0].Turn.Scrub.Text);
+        Assert.Equal(("out_of_scope", "dose"), ((string)turn["type"]!, (string)turn["reason"]!));
+        Assert.StartsWith("I can't recommend a medicine or a dose", (string)turn["message"]!);
+        AssertValid("turn", r);
+    }
+
+    // Chat v3: a greeting is a chat turn (talk only), a vague question a clarify turn; both fit contract 0.2.
+    [Fact]
+    public async Task A_greeting_is_a_chat_turn_and_a_vague_question_a_clarify_turn()
+    {
+        var world = new World();
+        var sessionId = await world.StartedAsync();
+        world.Models.Add(Model("answerer",
+            new ChatReply(ReplyStatus.Ok, Text: "TYPE: chat\nTALK: Hello. What would you like to know?"),
+            new ChatReply(ReplyStatus.Ok, Text: "TYPE: clarify\nTALK: Which part would you like to know about?\nASSESS: Check the pulses [S2]")));
+        world.Models.Add(Model("verifier", new ChatReply(ReplyStatus.Ok, Text: "TALK CLEAN"), new ChatReply(ReplyStatus.Ok, Text: "TALK CLEAN\n1 SUPPORTED")));
+
+        var hello = await world.UseCase().AskAsync(sessionId, """{"question": "hi"}""", CancellationToken.None);
+        AssertValid("turn", hello);
+        Assert.Equal((ChatOutcome.Chat, "chat", "Hello. What would you like to know?"),
+            ((string)Json(hello)["outcome"]!, (string)Json(hello)["type"]!, (string)Json(hello)["talk"]!));
+        Assert.Empty(Json(hello)["statements"]!.AsArray());
+        Assert.Null(Json(hello)["headings"]);
+        Assert.Null(Json(hello)["message"]);
+
+        var vague = await world.UseCase().AskAsync(sessionId, """{"question": "what now?"}""", CancellationToken.None);
+        AssertValid("turn", vague);
+        Assert.Equal(ChatOutcome.Clarify, (string)Json(vague)["outcome"]!);
+        Assert.Equal("assess", (string)Json(vague)["statements"]![0]!["kind"]!);
+        Assert.Equal("Assess next", (string)Json(vague)["headings"]!["assess"]!);
+        AssertValid("session", await world.UseCase().GetAsync(sessionId, CancellationToken.None));
+    }
+
+    // The next turn's history shows the model its earlier reply in the v3 format, from what was stored.
+    [Fact]
+    public async Task The_next_turn_shows_the_model_its_stored_reply_in_the_v3_format()
+    {
+        var world = new World();
+        var sessionId = await world.StartedAsync();
+        var answerer = Model("answerer",
+            new ChatReply(ReplyStatus.Ok, Text: "TYPE: answer\nTALK: Here it is.\nAVOID: Do not do it [S1]"),
+            new ChatReply(ReplyStatus.Ok, Text: "TYPE: chat\nTALK: You are welcome."));
+        world.Models.Add(answerer);
+        world.Models.Add(Model("verifier", new ChatReply(ReplyStatus.Ok, Text: "TALK CLEAN\n1 SUPPORTED"), new ChatReply(ReplyStatus.Ok, Text: "TALK CLEAN")));
+
+        await world.UseCase().AskAsync(sessionId, """{"question": "What should be avoided?"}""", CancellationToken.None);
+        await world.UseCase().AskAsync(sessionId, """{"question": "thanks"}""", CancellationToken.None);
+
+        var second = answerer.Received[1];
+        Assert.Equal("<clinician_question>What should be avoided?</clinician_question>", second[1].Content);
+        Assert.Equal("TYPE: answer\nTALK: Here it is.\nAVOID: Do not do it [S1]", second[2].Content);
     }
 
     [Fact]

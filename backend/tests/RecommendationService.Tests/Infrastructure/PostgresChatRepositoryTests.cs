@@ -5,6 +5,7 @@
 using Npgsql;
 using WoundRag.Core.Chat;
 using WoundRag.Core.Chat.Agent;
+using WoundRag.Core.Chat.Checks;
 using WoundRag.Core.Chat.Evidence;
 using WoundRag.Core.Chat.Privacy;
 using WoundRag.Core.Gating;
@@ -285,5 +286,69 @@ public sealed class PostgresChatRepositoryTests : IDisposable
         Assert.Equal(1, await CountAsync(t, "SELECT count(*) FROM rag.audit WHERE request_id = $1 AND event_type = 'chat_call'", requestId));
         Assert.Equal(1, await CountAsync(t, "SELECT count(*) FROM rag.audit WHERE request_id = $1 AND event_type = 'chat_turn'", requestId));
         Assert.Equal(0, await CountAsync(t, "SELECT count(*) FROM rag.audit WHERE request_id = $1 AND details::text LIKE '%Point one%'", requestId));
+    }
+
+    private static ChatTurnResult V3Turn(string outcome, IReadOnlyList<AnswerItem> points, ReplyDetails reply, string? message = null) =>
+        new(outcome, ChatLanguage.English, new ScrubResult("q", []), points, points, ChatLanguage.English, message, [], null, false, "test-model", [], [], [],
+            "sha256:" + new string('c', 64), null, reply);
+
+    // rag/0013: a chat v3 turn keeps its type, talk, point kinds and notes, and its dropped points; an earlier one reads
+    // back with none of them.
+    [DatabaseFact]
+    public async Task A_chat_v3_turn_is_stored_with_its_talk_kinds_notes_and_dropped_points()
+    {
+        var repo = new PostgresChatRepository(_db);
+        await using var t = await BeginAsync();
+        var caseId = Guid.NewGuid();
+        await AnswerAsync(t, caseId);
+        var started = await repo.StartAsync(t.Conn, t.Tx, caseId, 1, TestDatabase.CorpusVersion, Now, Ct);
+        var session = (await repo.LoadAsync(t.Conn, t.Tx, started.SessionId!.Value, Ct))!;
+
+        AnswerItem[] points = [new("Point one", ["S1"])];
+        var answer = V3Turn(ChatOutcome.Answered, points, new ReplyDetails(ReplyReader.TypeAnswer, null, "Here it is.", "Here it is.", false,
+            [PointKind.Avoid], ["This depends on infection grade, which is not recorded."], [new ReplyPoint(PointKind.Do, new AnswerItem("Dropped", ["S1"]))]));
+        var refusal = V3Turn(ChatOutcome.OutOfScope, [], new ReplyDetails(ReplyReader.TypeOutOfScope, RefusalReasons.Dose, null, null, false, [], [], []),
+            "I can't recommend a medicine or a dose.");
+        var chat = V3Turn(ChatOutcome.Chat, [], new ReplyDetails(ReplyReader.TypeChat, null, "Hello.", "Hello.", true, [], [], []));
+        Assert.True(await repo.SaveTurnAsync(t.Conn, t.Tx, session, 1, answer, Now, Ct));
+        Assert.True(await repo.SaveTurnAsync(t.Conn, t.Tx, session, 2, refusal, Now, Ct));
+        Assert.True(await repo.SaveTurnAsync(t.Conn, t.Tx, session, 3, chat, Now, Ct));
+
+        var turns = (await repo.LoadAsync(t.Conn, t.Tx, session.SessionId, Ct))!.Turns;
+        var a = turns[0];
+        Assert.Equal(("answer", "Here it is.", "Here it is.", (bool?)false), (a.Type, a.Talk, a.ShownTalk, a.TalkReplaced));
+        Assert.Equal([PointKind.Avoid], a.Kinds);
+        Assert.Equal(["This depends on infection grade, which is not recorded."], a.Notes);
+        Assert.Equal(1, await CountAsync(t,
+            "SELECT count(*) FROM rag.chat_turns WHERE chat_session_id = $1 AND turn_number = 1 AND dropped = '[{\"text\":\"Dropped\",\"cite\":[\"S1\"],\"kind\":\"do\"}]'::jsonb",
+            session.SessionId));
+        Assert.Equal(("out_of_scope", "dose", (string?)null, (bool?)null), (turns[1].Type, turns[1].Reason, turns[1].Talk, turns[1].TalkReplaced));
+        Assert.Equal((ChatOutcome.Chat, "Hello.", (bool?)true), (turns[2].Outcome, turns[2].ShownTalk, turns[2].TalkReplaced));
+        Assert.Null(turns[2].Kinds);
+
+        var history = (await repo.LoadAsync(t.Conn, t.Tx, session.SessionId, Ct))!.History();
+        Assert.Equal(("Here it is.", PointKind.Avoid), (history[0].Talk, history[0].Kinds![0]));
+        Assert.Equal(RefusalReasons.Dose, history[1].Reason);
+    }
+
+    // rag/0013's rules: a chat turn shows no statements; a reason only comes with a refusal.
+    [DatabaseFact]
+    public async Task The_table_refuses_a_chat_turn_with_statements_and_a_reason_without_a_refusal()
+    {
+        var repo = new PostgresChatRepository(_db);
+        AnswerItem[] points = [new("Point one", ["S1"])];
+        var chatWithPoints = V3Turn(ChatOutcome.Chat, points, new ReplyDetails(ReplyReader.TypeChat, null, "Hi.", "Hi.", false, [PointKind.Do], [null], []));
+        var answerWithReason = V3Turn(ChatOutcome.Answered, points, new ReplyDetails(ReplyReader.TypeAnswer, RefusalReasons.Dose, "Hi.", "Hi.", false,
+            [PointKind.Do], [null], []));
+        foreach (var turn in new[] { chatWithPoints, answerWithReason })
+        {
+            await using var t = await BeginAsync();
+            var caseId = Guid.NewGuid();
+            await AnswerAsync(t, caseId);
+            var started = await repo.StartAsync(t.Conn, t.Tx, caseId, 1, TestDatabase.CorpusVersion, Now, Ct);
+            var session = (await repo.LoadAsync(t.Conn, t.Tx, started.SessionId!.Value, Ct))!;
+            var e = await Assert.ThrowsAsync<PostgresException>(() => repo.SaveTurnAsync(t.Conn, t.Tx, session, 1, turn, Now, Ct));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, e.SqlState);
+        }
     }
 }

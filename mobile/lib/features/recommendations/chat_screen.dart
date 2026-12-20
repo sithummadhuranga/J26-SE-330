@@ -4,8 +4,9 @@ import '../../core/ui/ui.dart' hide SyncStatus;
 import 'chat_repository.dart';
 
 /// DRAFT (not agreed with Member 4): follow-up questions on one delivered advice. Every answer line is the service's
-/// checked statement with its sources; a question it could not answer shows the service's fixed message. The saved
-/// conversation stays readable offline; asking needs a connection.
+/// checked statement with its sources; a question it could not answer shows the service's fixed message. Chat v3
+/// (rag-chat 0.2-draft) adds a checked conversational line and groups the points under the service's headings. The
+/// saved conversation stays readable offline; asking needs a connection.
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.chats, required this.assessmentId, required this.revision});
 
@@ -239,8 +240,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Do not type names, phone or ID numbers. Recognised details are removed before sending, but a name '
-                          'without a title (Mr, Mrs, Dr) is not.',
+                          'Do not type names, phone or ID numbers.',
                           style: WoundText.caption.copyWith(height: 1.4, color: t.mutedLabel),
                         ),
                       ),
@@ -329,11 +329,14 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 }
 
-/// One stored turn: the question as the service stored it, then its checked statements or its fixed message.
+/// One stored turn: the question as the service stored it, then its checked talk and statements, or its fixed message.
 class _Turn extends StatelessWidget {
   const _Turn(this.turn);
 
   final Map<String, dynamic> turn;
+
+  /// The service's point kinds, in the order the groups are shown.
+  static const _order = ['do', 'consider', 'avoid', 'assess', 'explain'];
 
   @override
   Widget build(BuildContext context) {
@@ -341,6 +344,13 @@ class _Turn extends StatelessWidget {
     final statements = ((turn['statements'] as List?) ?? const []).whereType<Map<String, dynamic>>().toList();
     final citations = (turn['citations'] as Map<String, dynamic>?) ?? const {};
     final notices = ((turn['notices'] as List?) ?? const []).whereType<String>().toList();
+    final talk = turn['talk'] as String?;
+    final headings = (turn['headings'] as Map<String, dynamic>?) ?? const {};
+    // Grouped only when every point has a kind (a turn stored before chat v3 has none) and not all are explanations.
+    final kinds = statements.map((s) => s['kind']).whereType<String>().toSet();
+    final grouped = statements.isNotEmpty &&
+        statements.every((s) => s['kind'] is String) &&
+        !(kinds.length == 1 && kinds.single == 'explain');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -374,27 +384,26 @@ class _Turn extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (statements.isEmpty)
+              if (talk != null) ...[
+                Text(
+                  talk,
+                  key: Key('chatTalk-${turn['turn']}'),
+                  style: WoundText.body.copyWith(fontSize: 15, height: 1.45, color: t.label),
+                ),
+                if (statements.isNotEmpty) const SizedBox(height: 12),
+              ],
+              if (statements.isEmpty && talk == null)
                 Text(
                   turn['message'] as String? ?? '',
                   style: WoundText.body.copyWith(fontSize: 15, color: t.mutedLabel),
                 ),
-              for (final s in statements)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(s['text'] as String? ?? '', style: WoundText.body.copyWith(fontSize: 15, color: t.label)),
-                      const SizedBox(height: 5),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [for (final tag in (s['cite'] as List? ?? const []).cast<String>()) _Tag(tag)],
-                      ),
-                    ],
-                  ),
-                ),
+              if (!grouped)
+                for (final s in statements) _Statement(s)
+              else
+                for (final kind in _order.where(kinds.contains)) ...[
+                  _GroupHeading(kind, headings[kind] as String? ?? kind),
+                  for (final s in statements.where((s) => s['kind'] == kind)) _Statement(s),
+                ],
               if (citations.isNotEmpty) ...[
                 const KvDivider(),
                 const SizedBox(height: 6),
@@ -435,6 +444,76 @@ class _Turn extends StatelessWidget {
     if (c['grade'] case final String g) g,
     if (c['pdfIndex'] case final num p) 'PDF page $p',
   ].join(' · ');
+}
+
+/// A group heading (the service's text, in the shown language) with an icon for its kind.
+class _GroupHeading extends StatelessWidget {
+  const _GroupHeading(this.kind, this.text);
+
+  final String kind;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final (icon, color) = switch (kind) {
+      'do' => (Icons.check_circle_outline_rounded, t.tint),
+      'consider' => (Icons.lightbulb_outline_rounded, t.info),
+      'avoid' => (Icons.block_rounded, t.warning),
+      'assess' => (Icons.fact_check_outlined, t.tint),
+      _ => (Icons.menu_book_outlined, t.secondaryLabel),
+    };
+    return Padding(
+      key: Key('chatGroup-$kind'),
+      padding: const EdgeInsets.only(top: 4, bottom: 6),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 6),
+          Text(text, style: WoundText.subhead.copyWith(fontSize: 13.5, fontWeight: FontWeight.w700, color: color)),
+        ],
+      ),
+    );
+  }
+}
+
+/// One checked point: its text, its source tags, and the service's depends-on note if it has one.
+class _Statement extends StatelessWidget {
+  const _Statement(this.s);
+
+  final Map<String, dynamic> s;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final note = s['note'] as String?;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(s['text'] as String? ?? '', style: WoundText.body.copyWith(fontSize: 15, color: t.label)),
+          const SizedBox(height: 5),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [for (final tag in (s['cite'] as List? ?? const []).cast<String>()) _Tag(tag)],
+          ),
+          if (note != null) ...[
+            const SizedBox(height: 5),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline_rounded, size: 14, color: t.info),
+                const SizedBox(width: 6),
+                Expanded(child: Text(note, style: WoundText.footnote.copyWith(fontSize: 12, color: t.secondaryLabel))),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 class _Tag extends StatelessWidget {

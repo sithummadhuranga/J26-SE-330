@@ -44,7 +44,12 @@ SELECT turn_number    AS "Number",
        message        AS "Message",
        notices::text  AS "NoticesJson",
        answered_by    AS "AnsweredBy",
-       created_at     AS "CreatedAt"
+       created_at     AS "CreatedAt",
+       reply_type     AS "ReplyType",
+       reason         AS "Reason",
+       talk           AS "Talk",
+       shown_talk     AS "ShownTalk",
+       talk_replaced  AS "TalkReplaced"
 FROM rag.chat_turns
 WHERE chat_session_id = @sessionId
 ORDER BY turn_number;

@@ -1,6 +1,7 @@
 // The follow-up chat's use cases: start a session from a stored answer, read it, and answer a question. Model calls
 // run outside any transaction (they take seconds); the turn is then stored in one short transaction and read back,
-// so what is sent is what was stored. Depends only on interfaces.
+// so what is sent is what was stored. Depends only on interfaces. Since R4 (20 Dec 2026) the chat is chat v3
+// (ConversationEngine: prompt v3.1, checker v3.1, decisions 100-103), chosen after the R3 comparison.
 
 using System.Text;
 using System.Text.Json.Nodes;
@@ -12,7 +13,7 @@ using WoundRag.Infrastructure.Corpus;
 
 namespace RecommendationService.Chat;
 
-public sealed class ChatUseCase(IChatRepository chats, ICorpusRepository corpus, ChatTurnEngine engine, ChatRequestReader reader,
+public sealed class ChatUseCase(IChatRepository chats, ICorpusRepository corpus, ConversationEngine engine, ChatRequestReader reader,
     RecommendationSettings settings, TimeProvider clock)
 {
     public async Task<ChatResult> StartAsync(string body, CancellationToken ct)
@@ -44,7 +45,7 @@ public sealed class ChatUseCase(IChatRepository chats, ICorpusRepository corpus,
         var frozen = await corpus.LoadFrozenAsync(session.CorpusVersion, ct);
         if (frozen is null || session.CorpusVersion != settings.CorpusVersion) return CorpusUnavailable();
 
-        var input = new ChatTurnInput(request.Question, request.Language, session.Findings, session.Withheld, session.History());
+        var input = new ChatTurnInput(request.Question, request.Language, session.Findings, session.Withheld, session.History(), session.Observed);
         var turn = await engine.RunAsync(input, session.Pack(), new SessionGuidelineSearch(chats, frozen.Info, session.Observed, session.Values), ct);
 
         var number = session.Turns.Count + 1;

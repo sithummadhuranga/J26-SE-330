@@ -215,6 +215,68 @@ void main() {
       await close(tester);
     });
 
+    // Chat v3 (rag-chat 0.2-draft): the checked talk, the points under the service's headings, a point's depends-on
+    // note; a chat turn shows its talk only; the warning no longer names titles.
+    testWidgets('a chat v3 turn shows its talk, grouped points and notes, and a chat turn its talk only', (tester) async {
+      await start(tester);
+      api.sessionBody = session([
+        {
+          ...turn(1),
+          'type': 'answer',
+          'reason': null,
+          'talk': 'Here is what applies now.',
+          'statements': [
+            {'text': 'Point one', 'cite': ['S1'], 'kind': 'do', 'note': null},
+            {'text': 'Point two', 'cite': ['S3'], 'kind': 'avoid', 'note': 'This depends on infection grade, which is not recorded.'},
+          ],
+          'headings': {'do': 'Do now', 'avoid': 'Avoid'},
+        },
+        {
+          ...turn(2, outcome: 'chat'),
+          'message': null,
+          'type': 'chat',
+          'reason': null,
+          'talk': 'Hello. What would you like to know?',
+          'headings': null,
+        },
+      ]);
+      await tester.pumpWidget(MaterialApp(theme: woundTheme(), home: chatScreen()));
+      await settle(tester);
+
+      expect(find.text('Here is what applies now.'), findsOneWidget);
+      expect(find.byKey(const Key('chatGroup-do')), findsOneWidget);
+      expect(find.byKey(const Key('chatGroup-avoid')), findsOneWidget);
+      expect(find.text('Do now'), findsOneWidget);
+      expect(find.text('Avoid'), findsOneWidget);
+      expect(find.text('This depends on infection grade, which is not recorded.'), findsOneWidget);
+      expect(find.text('Hello. What would you like to know?'), findsOneWidget);
+      expect(find.text('The guideline passages available do not answer this question.'), findsNothing,
+          reason: 'a chat turn shows its talk, not a fixed message');
+      expect(find.text('Do not type names, phone or ID numbers.'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('explanation-only points are shown plainly, without a group heading', (tester) async {
+      await start(tester);
+      api.sessionBody = session([
+        {
+          ...turn(1),
+          'type': 'answer',
+          'reason': null,
+          'talk': 'Here is what the passages say.',
+          'statements': [
+            {'text': 'Point one', 'cite': ['S1'], 'kind': 'explain', 'note': null},
+          ],
+          'headings': {'explain': 'Explanation'},
+        },
+      ]);
+      await tester.pumpWidget(MaterialApp(theme: woundTheme(), home: chatScreen()));
+      await settle(tester);
+      expect(find.text('Point one'), findsOneWidget);
+      expect(find.byKey(const Key('chatGroup-explain')), findsNothing);
+      await close(tester);
+    });
+
     testWidgets('offline, the saved conversation shows and asking is turned off', (tester) async {
       await start(tester);
       api.sessionBody = session([turn(1)]);

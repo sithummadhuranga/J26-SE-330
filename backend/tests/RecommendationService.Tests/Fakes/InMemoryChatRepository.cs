@@ -56,8 +56,11 @@ public sealed class InMemoryChatRepository : IChatRepository
     {
         if (NextTurnTaken || session.Turns.Any(t => t.Number == number)) return Task.FromResult(false);
         SavedTurns.Add((number, turn));
+        // As PostgresChatRepository stores a chat v3 turn (rag/0013).
+        var r = turn.Reply;
         var stored = new StoredTurn(number, turn.Scrub.Text, turn.Scrub.Removed, turn.Language, turn.Outcome, turn.English, turn.Shown,
-            turn.ShownLanguage, turn.Message, turn.Notices, turn.AnsweredBy, now);
+            turn.ShownLanguage, turn.Message, turn.Notices, turn.AnsweredBy, now, r?.Type, r?.Reason, r?.Talk, r?.ShownTalk,
+            r?.Talk is null ? null : r.TalkReplaced, r is { Kinds.Count: > 0 } ? r.Kinds : null, r?.PointNotices);
         var added = turn.NewEvidence.Select(e => new SessionPassage(e, "PAD", 1, null, null));
         Sessions[session.SessionId] = session with { Turns = [.. session.Turns, stored], Evidence = [.. session.Evidence, .. added] };
         return Task.FromResult(true);
