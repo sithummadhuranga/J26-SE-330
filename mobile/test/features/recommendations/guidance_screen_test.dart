@@ -111,7 +111,17 @@ void main() {
     expect(find.text('Evidence-Based Guidance'), findsOneWidget);
     expect(find.text('Guideline extracts'), findsOneWidget);
     expect(find.text('Management'), findsOneWidget);
-    expect(find.text('First passage [S1]\nSecond passage [S2]'), findsOneWidget);
+    // One bullet per statement line; joined, the bullets are exactly the text the service sent.
+    final bullets = [
+      for (final i in [0, 1])
+        tester
+            .widget<RichText>(find.descendant(
+                of: find.byKey(Key('guidanceLine-Management-$i')), matching: find.byType(RichText)))
+            .text
+            .toPlainText(),
+    ];
+    expect(bullets.join('\n'), 'First passage [S1]\nSecond passage [S2]');
+    expect(find.byKey(const Key('guidanceLine-Management-2')), findsNothing);
     expect(find.text('S1 · PAD'), findsOneWidget);
     expect(find.text('S2 · Offloading'), findsOneWidget);
     await scrollTo(tester, find.text('Third passage [S3]'));

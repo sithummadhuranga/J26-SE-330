@@ -273,15 +273,21 @@ class _SectionCard extends StatelessWidget {
       color: t.onTintFill,
       backgroundColor: t.tintFill,
     );
-    // The text is split only for styling: read together, it is exactly what the service sent.
-    final spans = <TextSpan>[];
-    var at = 0;
-    for (final m in _tag.allMatches(text)) {
-      if (m.start > at) spans.add(TextSpan(text: text.substring(at, m.start)));
-      spans.add(TextSpan(text: m[0], style: tagStyle));
-      at = m.end;
+    // The text is split only for layout and styling: the service writes one statement per line, each shown as a
+    // bullet; read together, the lines are exactly what the service sent. A single-line section stays plain.
+    List<TextSpan> spansOf(String line) {
+      final spans = <TextSpan>[];
+      var at = 0;
+      for (final m in _tag.allMatches(line)) {
+        if (m.start > at) spans.add(TextSpan(text: line.substring(at, m.start)));
+        spans.add(TextSpan(text: m[0], style: tagStyle));
+        at = m.end;
+      }
+      if (at < line.length) spans.add(TextSpan(text: line.substring(at)));
+      return spans;
     }
-    if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
+
+    final lines = text.split('\n').where((l) => l.trim().isNotEmpty).toList();
     final tags = ((section['citationTags'] as List?) ?? const []).cast<String>();
     return SurfaceCard(
       child: Column(
@@ -315,7 +321,31 @@ class _SectionCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Text.rich(TextSpan(style: body, children: spans)),
+          if (lines.length <= 1)
+            Text.rich(TextSpan(style: body, children: spansOf(lines.isEmpty ? text : lines.single)))
+          else
+            for (final (i, line) in lines.indexed)
+              Padding(
+                key: Key('guidanceLine-$heading-$i'),
+                padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // The bullet sits on the first line of text (body size 15, line height 1.55).
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8, right: 10),
+                      child: caution
+                          ? Icon(Icons.remove_circle_outline_rounded, size: 14, color: t.warning)
+                          : Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(color: t.tint, shape: BoxShape.circle),
+                            ),
+                    ),
+                    Expanded(child: Text.rich(TextSpan(style: body, children: spansOf(line.trim())))),
+                  ],
+                ),
+              ),
           if (tags.isNotEmpty) ...[
             const SizedBox(height: 12),
             Wrap(

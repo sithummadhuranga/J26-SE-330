@@ -232,6 +232,38 @@ public class ChatUseCaseTests
         Assert.Equal("TYPE: answer\nTALK: Here it is.\nAVOID: Do not do it [S1]", second[2].Content);
     }
 
+    // Phone test, 20 Dec 2026: asking to translate the earlier answer shows its stored points again in Sinhala, from
+    // what was stored, as a turn that fits contract 0.2; the answering model is not asked again.
+    [Fact]
+    public async Task A_request_to_translate_the_earlier_answer_shows_its_stored_points_in_that_language()
+    {
+        var world = new World();
+        var sessionId = await world.StartedAsync();
+        var answerer = Model("answerer",
+            new ChatReply(ReplyStatus.Ok, Text: "TYPE: answer\nTALK: Here it is.\nAVOID: Do not do it [S1]"),
+            new ChatReply(ReplyStatus.Ok, Text: "TALK: මෙන්න.\nAVOID: එය නොකරන්න [S1]"));
+        world.Models.Add(answerer);
+        world.Models.Add(Model("verifier", new ChatReply(ReplyStatus.Ok, Text: "TALK CLEAN\n1 SUPPORTED"), new ChatReply(ReplyStatus.Ok, Text: "1 SAME\n2 SAME")));
+
+        await world.UseCase().AskAsync(sessionId, """{"question": "What should be avoided?"}""", CancellationToken.None);
+        var translated = await world.UseCase().AskAsync(sessionId,
+            """{"question": "can you give me those previously told recommendations translated to sinhala pls", "language": "auto"}""",
+            CancellationToken.None);
+
+        Assert.Equal(200, translated.Status);
+        AssertValid("turn", translated);
+        var body = Json(translated);
+        Assert.Equal((ChatOutcome.Answered, "answer", "si", "si"),
+            ((string)body["outcome"]!, (string)body["type"]!, (string)body["language"]!, (string)body["shownLanguage"]!));
+        Assert.Equal("මෙන්න.", (string)body["talk"]!);
+        var point = body["statements"]![0]!;
+        Assert.Equal(("එය නොකරන්න", "avoid", "S1"), ((string)point["text"]!, (string)point["kind"]!, (string)point["cite"]![0]!));
+        Assert.Equal("Do not do it", (string)body["english"]![0]!["text"]!);
+        Assert.Equal(2, answerer.Received.Count);
+        Assert.DoesNotContain(answerer.Received[1], m => m.Content!.Contains("<clinician_question>", StringComparison.Ordinal));
+        AssertValid("session", await world.UseCase().GetAsync(sessionId, CancellationToken.None));
+    }
+
     [Fact]
     public async Task An_unknown_session_is_a_404_a_bad_question_a_422_and_a_taken_turn_a_409()
     {

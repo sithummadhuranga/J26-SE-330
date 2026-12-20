@@ -28,6 +28,12 @@ public sealed class ConversationEngine(IReadOnlyList<IChatModel> models, string 
         var texts = ChatTexts.For(language);
         var replies = ChatTexts.Replies(language);
         var messages = ConversationPrompt.Build(input.Findings, pack.All, input.History, scrub.Text, instructions);
+
+        // "translate those to Sinhala" (refused as a rules request on 20 Dec 2026): the last answer's checked English
+        // points are shown again in the language asked for. No answer is written, so nothing new needs the support check.
+        if (ChatLanguage.RepeatTarget(input.LanguageChoice, scrub.Text) is { } target && LastAnswer(input.History) is { } previous)
+            return await RepeatAsync(input, pack, scrub, previous, target, ChatPrompt.Hash(messages), ct);
+
         var turn = new Turn(input, scrub, language, texts, replies, ChatPrompt.Hash(messages));
 
         // Answer. Decision 103: a model answers only if another model, not down in this turn, is left to check it.
@@ -150,6 +156,64 @@ public sealed class ConversationEngine(IReadOnlyList<IChatModel> models, string 
         var details = new ReplyDetails(type, null, englishTalk, shownTalk, talkReplaced, [.. kept.Select(p => p.Kind)], notes, decision.Dropped);
         return turn.Replied(outcome, english, shown, shownLanguage, translationNote, translationProblem, decision.Dropped.Count,
             safetyLine: read.Kind == ReplyKind.Answer && kept.Count > 0, work.AddedSince(pack.All.Count), details, problem);
+    }
+
+    // The newest answered chat v3 turn: one with points whose kinds were stored. A turn from before chat v3 has no
+    // kinds, so it is never repeated; the question then goes to the model like any other.
+    private static PastTurn? LastAnswer(IReadOnlyList<PastTurn> history) =>
+        history.LastOrDefault(t => t.Outcome == ChatOutcome.Answered && t.English.Count > 0 && t.Kinds is { } k && k.Count == t.English.Count);
+
+    // The repeated answer: the same English points, tags and talk, translated line by line and checked by a model of
+    // another family exactly as a new answer's translation is (plan rule 10). Depends-on notes and the safety line are
+    // code's, worked out again. A talk that was code's neutral line is shown as the neutral line in the new language.
+    // If the translation fails or cannot be checked, the English is shown with the unverified-translation notice.
+    private async Task<ChatTurnResult> RepeatAsync(ChatTurnInput input, EvidencePack pack, ScrubResult scrub, PastTurn previous,
+        string language, string promptHash, CancellationToken ct)
+    {
+        var texts = ChatTexts.For(language);
+        var replies = ChatTexts.Replies(language);
+        var turn = new Turn(input, scrub, language, texts, replies, promptHash);
+        var points = previous.English.Select((item, i) => new ReplyPoint(previous.Kinds![i], item)).ToList();
+        var englishNeutral = ChatTexts.Replies(ChatLanguage.English).NeutralTalk(ReplyKind.Answer);
+        var talkReplaced = previous.Talk is null || previous.Talk == englishNeutral;
+        var englishTalk = talkReplaced ? englishNeutral : previous.Talk!;
+        var modelTalk = talkReplaced ? null : englishTalk;
+
+        var shownTalk = talkReplaced ? replies.NeutralTalk(ReplyKind.Answer) : englishTalk;
+        IReadOnlyList<AnswerItem> shown = previous.English;
+        var shownLanguage = language;
+        string? translationNote = null;
+        string? translationProblem = null;
+        if (language != ChatLanguage.English)
+        {
+            var translator = models.Count > 0 ? models[0] : null;
+            var verifier = models.Skip(1).FirstOrDefault();
+            var (translation, same, failure) = translator is null || verifier is null
+                ? (null, null, "no independent verifier is configured")
+                : await TranslateAsync(language, modelTalk, points, translator, verifier, turn.Calls, ct);
+            turn.AnsweredBy = translator?.Model;
+            if (failure is not null)
+            {
+                translationProblem = failure;
+                translationNote = texts.TranslationUnverified;
+                shownLanguage = ChatLanguage.English;
+                shownTalk = englishTalk;
+            }
+            else
+            {
+                var offset = modelTalk is null ? 0 : 1;
+                if (modelTalk is not null) shownTalk = same![0] ? translation!.Talk! : replies.NeutralTalk(ReplyKind.Answer);
+                shown = [.. points.Select((p, i) => same![offset + i] ? translation!.Points[i] : p.Item)];
+                var different = Enumerable.Range(0, same!.Count).Where(i => !same[i]).Select(i => i + 1).ToList();
+                if (different.Count > 0) translationProblem = "equivalence: line " + string.Join(", ", different) + " different";
+                if (Enumerable.Range(offset, points.Count).Any(i => !same[i])) translationNote = replies.TranslationPartial;
+            }
+        }
+
+        var notes = PointNotices(points, pack, input.Observed, replies);
+        var details = new ReplyDetails(ReplyReader.TypeAnswer, null, englishTalk, shownTalk, talkReplaced, previous.Kinds!, notes, []);
+        return turn.Replied(ChatOutcome.Answered, previous.English, shown, shownLanguage, translationNote, translationProblem, 0,
+            safetyLine: true, [], details, null);
     }
 
     // The depends-on notice per shown point: the fields its passages mention outside their population clause that the

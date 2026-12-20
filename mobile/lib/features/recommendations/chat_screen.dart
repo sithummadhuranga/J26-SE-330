@@ -20,10 +20,14 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _question = TextEditingController();
+  final _scroll = ScrollController();
   ChatState _state = const ChatState(null);
   bool _loading = true;
   bool _asking = false;
   String _language = 'auto';
+
+  /// The question just sent, shown as a bubble until the service's stored turn replaces it.
+  String? _pending;
 
   static const _languages = {'auto': 'Same as question', 'en': 'English', 'si': 'Sinhala', 'ta': 'Tamil'};
 
@@ -36,6 +40,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     _question.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -48,18 +53,40 @@ class _ChatScreenState extends State<ChatScreen> {
       _state = opened;
       _loading = false;
     });
+    _toBottom();
   }
 
+  /// The question leaves the box at once and shows as a bubble with the progress line under it. If the call fails,
+  /// the bubble goes and the text returns to the box, so nothing typed is lost.
   Future<void> _ask() async {
     final question = _question.text.trim();
     if (question.isEmpty || _asking) return;
-    setState(() => _asking = true);
+    setState(() {
+      _asking = true;
+      _pending = question;
+      _question.clear();
+    });
+    _toBottom();
     final result = await widget.chats.ask(widget.assessmentId, widget.revision, question, language: _language);
     if (!mounted) return;
     setState(() {
       _state = result;
       _asking = false;
-      if (result.problem == null) _question.clear();
+      _pending = null;
+      if (result.problem != null && _question.text.isEmpty) _question.text = question;
+    });
+    _toBottom();
+  }
+
+  /// Scrolls to the newest item after the frame that adds it.
+  void _toBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.animateTo(
+        _scroll.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
     });
   }
 
@@ -78,16 +105,9 @@ class _ChatScreenState extends State<ChatScreen> {
             children: [
               Expanded(
                 child: ListView(
+                  controller: _scroll,
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                   children: [
-                    if (_problemText() case final text?) ...[
-                      InlineNotice(
-                        key: Key(_state.problem == ChatProblem.offline ? 'chatOffline' : 'chatProblem'),
-                        tone: NoticeTone.attention,
-                        text: text,
-                      ),
-                      const SizedBox(height: 14),
-                    ],
                     if (_loading && turns.isEmpty)
                       Center(
                         child: Padding(
@@ -95,7 +115,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           child: CircularProgressIndicator(color: t.tint),
                         ),
                       ),
-                    if (!_loading && turns.isEmpty)
+                    if (!_loading && turns.isEmpty && _pending == null)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 40),
                         child: Column(
@@ -125,6 +145,10 @@ class _ChatScreenState extends State<ChatScreen> {
                         ),
                       ),
                     for (final turn in turns) ...[_Turn(turn), const SizedBox(height: 16)],
+                    if (_pending case final question?) ...[
+                      _QuestionBubble(question, key: const Key('chatPending')),
+                      const SizedBox(height: 10),
+                    ],
                     if (_asking)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
@@ -144,6 +168,13 @@ class _ChatScreenState extends State<ChatScreen> {
                             ),
                           ],
                         ),
+                      ),
+                    // Last in the list, just above the box: a failed question is explained where it was typed.
+                    if (_problemText() case final text?)
+                      InlineNotice(
+                        key: Key(_state.problem == ChatProblem.offline ? 'chatOffline' : 'chatProblem'),
+                        tone: NoticeTone.attention,
+                        text: text,
                       ),
                   ],
                 ),
@@ -354,29 +385,7 @@ class _Turn extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // The question in an ink bubble on the right.
-        Align(
-          alignment: Alignment.centerRight,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.84),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-              decoration: BoxDecoration(
-                color: t.primary,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(20),
-                  topRight: Radius.circular(20),
-                  bottomLeft: Radius.circular(20),
-                  bottomRight: Radius.circular(6),
-                ),
-              ),
-              child: Text(
-                turn['question'] as String? ?? '',
-                style: WoundText.body.copyWith(fontSize: 15, height: 1.45, color: t.onPrimary),
-              ),
-            ),
-          ),
-        ),
+        _QuestionBubble(turn['question'] as String? ?? ''),
         const SizedBox(height: 8),
         // The answer on glass: each checked statement with its tags, then the sources and any notices.
         SurfaceCard(
@@ -444,6 +453,37 @@ class _Turn extends StatelessWidget {
     if (c['grade'] case final String g) g,
     if (c['pdfIndex'] case final num p) 'PDF page $p',
   ].join(' · ');
+}
+
+/// A question in an ink bubble on the right: a stored turn's, or the one just sent while its answer is checked.
+class _QuestionBubble extends StatelessWidget {
+  const _QuestionBubble(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Align(
+      alignment: Alignment.centerRight,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.84),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            color: t.primary,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(20),
+              topRight: Radius.circular(20),
+              bottomLeft: Radius.circular(20),
+              bottomRight: Radius.circular(6),
+            ),
+          ),
+          child: Text(text, style: WoundText.body.copyWith(fontSize: 15, height: 1.45, color: t.onPrimary)),
+        ),
+      ),
+    );
+  }
 }
 
 /// A group heading (the service's text, in the shown language) with an icon for its kind.

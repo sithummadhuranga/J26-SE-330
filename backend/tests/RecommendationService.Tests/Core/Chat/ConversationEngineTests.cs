@@ -324,6 +324,85 @@ public class ConversationEngineTests
         Assert.Contains(turn.Notices, n => n.StartsWith("Removed before sending", StringComparison.Ordinal));
     }
 
+    // Phone test, 20 Dec 2026: "translate those to Sinhala" after an answer. The last answer's checked points are shown
+    // again, translated and checked line by line; no new answer is written and no support check is asked for.
+    private static PastTurn EarlierAnswer(string? talk = "Here it is.") => new("what treatment?", ChatOutcome.Answered,
+        [new AnswerItem("first", ["S1"]), new AnswerItem("second", ["S2"])], talk, [PointKind.Do, PointKind.Avoid]);
+
+    [Fact]
+    public async Task A_request_to_translate_the_last_answer_shows_its_checked_points_in_that_language()
+    {
+        var a = A(Text("TALK: මෙන්න.\nDO: පළමු [S1]\nAVOID: දෙවන [S2]"));
+        var b = B(Text("1 SAME\n2 SAME\n3 SAME"));
+        var history = new[] { new PastTurn("hi", ChatOutcome.Chat, [], "Hello."), EarlierAnswer(), new PastTurn("dose?", ChatOutcome.OutOfScope, []) };
+        var turn = await new ConversationEngine([a, b]).RunAsync(
+            Input("can you give me those previously told recommendations translated to sinhala pls", observed: [], history: history),
+            Pack(), NoSearch, Ct);
+
+        Assert.Equal(ChatOutcome.Answered, turn.Outcome);
+        Assert.Equal([ChatPurpose.Translate, ChatPurpose.VerifyTranslation], turn.Calls.Select(c => c.Purpose));
+        Assert.Equal((ChatLanguage.Sinhala, ChatLanguage.Sinhala), (turn.Language, turn.ShownLanguage));
+        Assert.Equal(["first", "second"], turn.English.Select(s => s.Text));
+        Assert.Equal(["පළමු", "දෙවන"], turn.Shown.Select(s => s.Text));
+        Assert.Equal([["S1"], ["S2"]], turn.Shown.Select(s => s.Cite));
+        var reply = turn.Reply!;
+        Assert.Equal((ReplyReader.TypeAnswer, "Here it is.", "මෙන්න.", false), (reply.Type, reply.Talk, reply.ShownTalk, reply.TalkReplaced));
+        Assert.Equal([PointKind.Do, PointKind.Avoid], reply.Kinds);
+        Assert.Equal([null, Si.DependsOn([GateFields.DisplayName(GateFields.InfectionGrade)])], reply.PointNotices);
+        Assert.Empty(reply.Dropped);
+        Assert.Empty(turn.NewEvidence);
+        Assert.Equal(Si.SafetyLine, turn.Notices[^1]);
+        Assert.Null(turn.Problem);
+    }
+
+    [Fact]
+    public async Task A_request_to_show_the_last_answer_in_english_needs_no_model()
+    {
+        var a = A();
+        var turn = await new ConversationEngine([a, B()]).RunAsync(Input("translate it to English", history: [EarlierAnswer()]), Pack(), NoSearch, Ct);
+        Assert.Empty(turn.Calls);
+        Assert.Equal((ChatLanguage.English, ChatLanguage.English), (turn.Language, turn.ShownLanguage));
+        Assert.Equal(["first", "second"], turn.Shown.Select(s => s.Text));
+        Assert.Equal("Here it is.", turn.Reply!.ShownTalk);
+        Assert.Equal(En.SafetyLine, turn.Notices[^1]);
+    }
+
+    [Fact]
+    public async Task A_repeated_answer_whose_talk_was_the_neutral_line_shows_the_neutral_line_in_the_language()
+    {
+        var a = A(Text("DO: පළමු [S1]\nAVOID: දෙවන [S2]"));
+        var b = B(Text("1 SAME\n2 SAME"));
+        var turn = await new ConversationEngine([a, b]).RunAsync(
+            Input("translate those to sinhala", history: [EarlierAnswer(En.NeutralTalkAnswer)]), Pack(), NoSearch, Ct);
+        Assert.Equal((Si.NeutralTalkAnswer, true), (turn.Reply!.ShownTalk, turn.Reply.TalkReplaced));
+        Assert.DoesNotContain("TALK", a.Received[0][^1].Content);
+        Assert.Equal(["පළමු", "දෙවන"], turn.Shown.Select(s => s.Text));
+    }
+
+    [Fact]
+    public async Task A_repeated_answer_whose_translation_cannot_be_checked_is_shown_in_english_with_the_notice()
+    {
+        var a = A(Text("TALK: මෙන්න.\nDO: පළමු [S1]\nAVOID: දෙවන [S2]"));
+        var turn = await new ConversationEngine([a, B(Down)]).RunAsync(Input("translate those to sinhala", history: [EarlierAnswer()]), Pack(), NoSearch, Ct);
+        Assert.Equal(ChatLanguage.English, turn.ShownLanguage);
+        Assert.Equal(["first", "second"], turn.Shown.Select(s => s.Text));
+        Assert.Equal("Here it is.", turn.Reply!.ShownTalk);
+        Assert.Equal(ChatTexts.For(ChatLanguage.Sinhala).TranslationUnverified, turn.Notices[0]);
+        Assert.StartsWith("verifier ", turn.TranslationProblem);
+    }
+
+    [Fact]
+    public async Task With_no_earlier_answer_a_translate_request_goes_to_the_model_without_its_language_part()
+    {
+        var a = A(Text("TYPE: chat\nTALK: Which reply do you mean?"), Text("TALK: කුමක්ද?"));
+        var b = B(Text("TALK CLEAN"), Text("1 SAME"));
+        var history = new[] { new PastTurn("old", ChatOutcome.Answered, [new AnswerItem("v2 point", ["S1"])]) };
+        var turn = await new ConversationEngine([a, b]).RunAsync(Input("translate those to sinhala", history: history), Pack(), NoSearch, Ct);
+        Assert.Equal(ChatPurpose.Answer, turn.Calls[0].Purpose);
+        Assert.Equal("<clinician_question>translate those</clinician_question>", a.Received[0][^1].Content);
+        Assert.Equal(ChatLanguage.Sinhala, turn.Language);
+    }
+
     [Fact]
     public async Task A_blocked_turn_in_the_history_is_shown_to_the_model_as_withheld()
     {

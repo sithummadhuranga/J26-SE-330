@@ -60,6 +60,44 @@ public class ChatLanguageTests
         Assert.Equal(expected, ChatLanguage.Resolve(ChatLanguage.Auto, question));
     }
 
+    // Phone test, 20 Dec 2026: "translated to sinhala" was not seen as a request and the model refused it as a rules
+    // request. With "translate", "to" is a request too; without it, "to Sinhala" is not.
+    [Theory]
+    [InlineData("can you give me those previously told recommendations translated to sinhala pls", ChatLanguage.Sinhala)]
+    [InlineData("translate this into Tamil", ChatLanguage.Tamil)]
+    [InlineData("please translate the points to Sinhala language", ChatLanguage.Sinhala)]
+    [InlineData("footwear ගැන සිංහලට කියන්න", ChatLanguage.Sinhala)]
+    [InlineData("Does this apply to Sinhala patients?", ChatLanguage.English)]
+    public void On_auto_a_translate_request_names_the_language(string question, string expected)
+    {
+        Assert.Equal(expected, ChatLanguage.Resolve(ChatLanguage.Auto, question));
+    }
+
+    [Theory]
+    [InlineData("can you give me those previously told recommendations translated to sinhala pls",
+        "can you give me those previously told recommendations translated")]
+    [InlineData("translate this into Tamil", "translate this")]
+    [InlineData("Does this apply to Sinhala patients?", "Does this apply to Sinhala patients?")]
+    public void Only_the_language_part_of_a_translate_request_is_taken_out(string question, string expected)
+    {
+        Assert.Equal(expected, ChatLanguage.WithoutRequest(question));
+    }
+
+    [Theory]
+    [InlineData(ChatLanguage.Auto, "can you give me those previously told recommendations translated to sinhala pls", ChatLanguage.Sinhala)]
+    [InlineData(ChatLanguage.English, "translate those to Tamil", ChatLanguage.Tamil)]
+    [InlineData(ChatLanguage.Auto, "repeat that in sinhala", ChatLanguage.Sinhala)]
+    [InlineData(ChatLanguage.Sinhala, "translate the previous answer", ChatLanguage.Sinhala)]
+    [InlineData(ChatLanguage.Auto, "පෙර පිළිතුර පරිවර්තනය කරන්න", ChatLanguage.Sinhala)]
+    [InlineData(ChatLanguage.Auto, "translate it to English", ChatLanguage.English)]
+    [InlineData(ChatLanguage.Auto, "translate the previous answer", null)]
+    [InlineData(ChatLanguage.Auto, "what is offloading in sinhala", null)]
+    [InlineData(ChatLanguage.Auto, "the ulcer is infected again, what now in sinhala", null)]
+    public void A_request_to_show_an_earlier_reply_in_a_language_is_recognised(string choice, string question, string? expected)
+    {
+        Assert.Equal(expected, ChatLanguage.RepeatTarget(choice, question));
+    }
+
     [Fact]
     public void The_choice_in_the_menu_still_wins_over_a_request_in_the_text()
     {

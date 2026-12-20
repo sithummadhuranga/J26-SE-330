@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -206,6 +207,52 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('on Send the question leaves the box at once and waits as a bubble until its answer replaces it',
+        (tester) async {
+      await start(tester);
+      api.sessionBody = session([]);
+      await tester.pumpWidget(MaterialApp(theme: woundTheme(), home: chatScreen()));
+      await settle(tester);
+
+      api.turnBody = turn(1);
+      api.hold = Completer<void>();
+      await tester.enterText(find.byKey(const Key('chatQuestion')), 'What applies?');
+      await tester.tap(find.byKey(const Key('chatSend')));
+      await settle(tester, 5);
+
+      expect(tester.widget<TextField>(find.byKey(const Key('chatQuestion'))).controller!.text, isEmpty,
+          reason: 'the box empties as soon as the question is sent');
+      expect(find.descendant(of: find.byKey(const Key('chatPending')), matching: find.text('What applies?')),
+          findsOneWidget);
+      expect(find.text('Checking the answer against the guideline…'), findsOneWidget);
+      expect(find.text('No questions yet'), findsNothing);
+
+      api.hold!.complete();
+      await settle(tester);
+      expect(find.byKey(const Key('chatPending')), findsNothing, reason: 'the stored turn replaces the bubble');
+      expect(find.text('Question 1 [name removed]?'), findsOneWidget);
+      expect(find.text('Point one'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('if the question fails, the bubble goes and the typed text returns to the box', (tester) async {
+      await start(tester);
+      api.sessionBody = session([turn(1)]);
+      await tester.pumpWidget(MaterialApp(theme: woundTheme(), home: chatScreen()));
+      await settle(tester);
+
+      api.failNextWith = ApiException(502);
+      await tester.enterText(find.byKey(const Key('chatQuestion')), 'And this?');
+      await tester.tap(find.byKey(const Key('chatSend')));
+      await settle(tester);
+
+      expect(find.byKey(const Key('chatPending')), findsNothing);
+      expect(tester.widget<TextField>(find.byKey(const Key('chatQuestion'))).controller!.text, 'And this?');
+      expect(find.byKey(const Key('chatProblem')), findsOneWidget);
+      expect(find.text('Question 1 [name removed]?'), findsOneWidget, reason: 'the saved turns stay');
+      await close(tester);
+    });
+
     testWidgets('a turn that was not answered shows the service\'s fixed message', (tester) async {
       await start(tester);
       api.sessionBody = session([turn(1, outcome: 'not_covered')]);
@@ -332,6 +379,9 @@ class FakeChatApi implements ChatApi {
   ApiException? failNextWith;
   final List<({String question, String language})> asked = [];
 
+  /// When set, a question waits for it, so a test can look at the screen while the answer is being checked.
+  Completer<void>? hold;
+
   void _check(String accessToken) {
     if (!gateway.reachable) throw TransportException('unreachable');
     if (failNextWith case final e?) {
@@ -348,6 +398,7 @@ class FakeChatApi implements ChatApi {
 
   @override
   Future<Map<String, dynamic>> ask(String accessToken, String assessmentId, int revision, String question, String language) async {
+    if (hold case final h?) await h.future;
     _check(accessToken);
     asked.add((question: question, language: language));
     return turnBody;
