@@ -11,8 +11,13 @@ import 'capture_screen.dart';
 import 'clinical_labels.dart';
 import 'foot_site_screen.dart';
 
-/// Starts an assessment. The clinician can pick a patient, answers the clinical questions (English, with Sinhala or
-/// Tamil under each), marks the ulcer site on the foot map, then captures the wound.
+/// Starts an assessment. The clinician can pick a patient, answers the clinical questions (in the form language chosen
+/// in Settings), marks the ulcer site on the foot map, then captures the wound. The round camera button stays in reach
+/// so the photo is never a long scroll away; if questions are still unanswered it says which before going on.
+///
+/// A question nobody has answered shows no choice and a "Not answered" tag, so a skipped question doesn't look like a
+/// chosen "Not recorded". Both are still saved as `not_recorded` (§3): which questions were touched is kept on this
+/// screen only and never saved or sent.
 class NewAssessmentScreen extends StatefulWidget {
   const NewAssessmentScreen({super.key, required this.services, this.patient});
 
@@ -21,6 +26,17 @@ class NewAssessmentScreen extends StatefulWidget {
   /// Already filled in when the assessment was started from a patient's record.
   final PatientLocalData? patient;
 
+  /// The questions in the order they appear: the ulcer site, then the clinical assessment.
+  static const questions = [
+    'ulcerLocation',
+    'pedalPulses',
+    'protectiveSensation',
+    'probeToBone',
+    'infectionGrade',
+    'toeDeformity',
+    'previousPlantarUlcer',
+  ];
+
   @override
   State<NewAssessmentScreen> createState() => _NewAssessmentScreenState();
 }
@@ -28,8 +44,18 @@ class NewAssessmentScreen extends StatefulWidget {
 class _NewAssessmentScreenState extends State<NewAssessmentScreen> {
   late final AssessmentDraft _draft = AssessmentDraft(patient: widget.patient);
   late final _assessmentId = TextEditingController(text: AssessmentView.displayIdOf(_draft.assessmentId));
-  SecondLanguage _language = SecondLanguage.sinhala;
   AssessmentView? _followUpOf;
+
+  /// The questions the clinician has answered on this screen ("Not recorded" chosen counts). Not saved anywhere.
+  final _answered = <String>{};
+
+  /// Where each question is, to scroll to the first unanswered one.
+  final _anchors = {for (final q in NewAssessmentScreen.questions) q: GlobalKey()};
+
+  List<String> get _unanswered => [
+    for (final q in NewAssessmentScreen.questions)
+      if (!_answered.contains(q)) q,
+  ];
 
   @override
   void dispose() {
@@ -38,8 +64,17 @@ class _NewAssessmentScreenState extends State<NewAssessmentScreen> {
   }
 
   Future<void> _pickSite() async {
-    final code = await FootSiteScreen.pick(context, initial: _draft.ulcerLocation, language: _language);
-    if (code != null && mounted) setState(() => _draft.ulcerLocation = code);
+    final code = await FootSiteScreen.pick(
+      context,
+      initial: _draft.ulcerLocation,
+      language: widget.services.formLanguage.value,
+    );
+    if (code != null && mounted) {
+      setState(() {
+        _draft.ulcerLocation = code;
+        _answered.add('ulcerLocation');
+      });
+    }
   }
 
   // Earlier assessments (of the linked patient, when there is one), one per wound, newest first.
@@ -62,9 +97,10 @@ class _NewAssessmentScreenState extends State<NewAssessmentScreen> {
     setState(() {
       _followUpOf = picked;
       _draft.followUpWoundId = picked.woundId;
-      // The same wound is at the same site; the nurse can still change it.
+      // The same wound is at the same site; the nurse can still change it. A copied site counts as answered.
       if (_draft.ulcerLocation == ClinicalLabels.notRecorded) {
         _draft.ulcerLocation = picked.clinical('ulcerLocation');
+        if (_draft.ulcerLocation != ClinicalLabels.notRecorded) _answered.add('ulcerLocation');
       }
     });
   }
@@ -92,30 +128,74 @@ class _NewAssessmentScreenState extends State<NewAssessmentScreen> {
     ),
   );
 
+  /// On to the photo. With questions unanswered it first says which, and what that means; the clinician can go on
+  /// (they are saved as not recorded) or go back to the first one. Answering is never forced.
+  Future<void> _continue() async {
+    final unanswered = _unanswered;
+    if (unanswered.isEmpty) return _capture();
+    final names = [for (final q in unanswered) ClinicalLabels.field(q).en].join(', ');
+    final n = unanswered.length;
+    var goOn = false;
+    await showWoundActionSheet(
+      context: context,
+      title: '$n ${n == 1 ? 'question' : 'questions'} not answered',
+      messageKey: const Key('unansweredMessage'),
+      message:
+          '$names. ${n == 1 ? 'It will' : 'They will'} be saved as Not recorded, and guidance that depends on '
+          '${n == 1 ? 'it' : 'them'} will be withheld.',
+      actions: [
+        SheetAction(key: const Key('continueToPhoto'), label: 'Continue to photo', onPressed: () => goOn = true),
+      ],
+      cancelLabel: 'Answer ${n == 1 ? 'it' : 'them'}',
+    );
+    if (!mounted) return;
+    if (goOn) return _capture();
+    final target = _anchors[unanswered.first]!.currentContext;
+    if (target != null && target.mounted) {
+      await Scrollable.ensureVisible(
+        target,
+        alignment: 0.1,
+        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : WoundMotion.medium,
+      );
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<FormLanguage>(
+    valueListenable: widget.services.formLanguage,
+    builder: (context, language, _) => _form(context, language),
+  );
+
+  Widget _form(BuildContext context, FormLanguage language) {
     final t = context.tokens;
     final p = _draft.patient;
+    final left = _unanswered.length;
+    final total = NewAssessmentScreen.questions.length;
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: GlassAppBar(
-        title: 'New Assessment',
-        actions: [
-          SegmentedControl<SecondLanguage>(
-            key: const Key('secondLanguage'),
-            compact: true,
-            semanticLabel: 'Second language',
-            segments: const [Segment(SecondLanguage.sinhala, 'සිං'), Segment(SecondLanguage.tamil, 'த')],
-            selected: _language,
-            onChanged: (v) => setState(() => _language = v),
-          ),
-        ],
+      appBar: const GlassAppBar(title: 'New Assessment'),
+      // The way on to the photo, always in reach; the badge counts the questions not answered yet.
+      floatingActionButton: FloatingActionButton(
+        key: const Key('toPhoto'),
+        onPressed: _continue,
+        tooltip: left == 0 ? 'Continue to photo' : 'Continue to photo, $left not answered',
+        backgroundColor: t.primary,
+        foregroundColor: t.onPrimary,
+        shape: const CircleBorder(),
+        child: Badge(
+          isLabelVisible: left > 0,
+          label: Text('$left', key: const Key('unansweredCount')),
+          backgroundColor: t.warning,
+          offset: const Offset(10, -10),
+          child: const Icon(Icons.photo_camera_outlined, size: 26),
+        ),
       ),
       body: WoundBackdrop(
         // Every field is built at once (the form is short): screen readers and tests reach each one.
         child: BelowGlassAppBar(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            // Room at the bottom so the round button never covers the last buttons.
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -184,12 +264,15 @@ class _NewAssessmentScreenState extends State<NewAssessmentScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                _Progress(answered: total - left, total: total),
+                const SizedBox(height: 16),
                 const SectionLabel('Wound'),
                 SurfaceCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _WoundChoice(
+                        language: language,
                         followUpOf: _followUpOf,
                         onNew: () => setState(() {
                           _followUpOf = null;
@@ -198,7 +281,15 @@ class _NewAssessmentScreenState extends State<NewAssessmentScreen> {
                         onFollowUp: _pickEarlierWound,
                       ),
                       const SizedBox(height: 14),
-                      _SiteField(code: _draft.ulcerLocation, language: _language, onTap: _pickSite),
+                      KeyedSubtree(
+                        key: _anchors['ulcerLocation'],
+                        child: _SiteField(
+                          code: _draft.ulcerLocation,
+                          answered: _answered.contains('ulcerLocation'),
+                          language: language,
+                          onTap: _pickSite,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -217,12 +308,19 @@ class _NewAssessmentScreenState extends State<NewAssessmentScreen> {
                         ('toeDeformity', _draft.toeDeformity, (v) => _draft.toeDeformity = v),
                         ('previousPlantarUlcer', _draft.previousPlantarUlcer, (v) => _draft.previousPlantarUlcer = v),
                       ]) ...[
-                        ChoiceQuestion(
-                          key: Key(field),
-                          field: field,
-                          value: value,
-                          language: _language,
-                          onChanged: (v) => setState(() => set(v)),
+                        KeyedSubtree(
+                          key: _anchors[field],
+                          child: ChoiceQuestion(
+                            key: Key(field),
+                            field: field,
+                            value: value,
+                            answered: _answered.contains(field),
+                            language: language,
+                            onChanged: (v) => setState(() {
+                              set(v);
+                              _answered.add(field);
+                            }),
+                          ),
                         ),
                         const SizedBox(height: 18),
                       ],
@@ -240,13 +338,13 @@ class _NewAssessmentScreenState extends State<NewAssessmentScreen> {
                 const SectionLabel('Image source'),
                 FilledButton.icon(
                   key: const Key('takePhoto'),
-                  onPressed: _capture,
+                  onPressed: _continue,
                   icon: const Icon(Icons.photo_camera_outlined, size: 20),
                   label: const Text('Take Photo'),
                 ),
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
-                  onPressed: _capture,
+                  onPressed: _continue,
                   icon: const Icon(Icons.image_outlined, size: 20),
                   label: const Text('Choose from Device'),
                 ),
@@ -272,24 +370,96 @@ class _FieldLabel extends StatelessWidget {
   );
 }
 
-/// A question's name: English (`.lbl`) and the second language under it (13, secondary).
+/// A question's name in the form language (`.lbl`), the English term under it in Sinhala or Tamil (13, secondary),
+/// and a "Not answered" tag until the clinician answers it.
 class _QuestionLabel extends StatelessWidget {
-  const _QuestionLabel(this.name, this.language);
+  const _QuestionLabel(this.field, this.language, {required this.answered});
 
-  final Trilingual name;
-  final SecondLanguage language;
+  final String field;
+  final FormLanguage language;
+  final bool answered;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final name = ClinicalLabels.field(field);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(name.en, style: WoundText.fieldLabel.copyWith(color: t.mutedLabel)),
-          const SizedBox(height: 2),
-          Text(name.second(language), style: WoundText.footnote.copyWith(color: t.secondaryLabel)),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name.main(language), style: WoundText.fieldLabel.copyWith(color: t.mutedLabel)),
+                if (name.sub(language) case final sub?) ...[
+                  const SizedBox(height: 2),
+                  Text(sub, style: WoundText.footnote.copyWith(color: t.secondaryLabel)),
+                ],
+              ],
+            ),
+          ),
+          if (!answered) ...[const SizedBox(width: 8), _NotAnsweredTag(key: Key('notAnswered-$field'))],
+        ],
+      ),
+    );
+  }
+}
+
+/// The small grey tag on a question nobody has answered yet. Grey, not orange: leaving a question is allowed.
+class _NotAnsweredTag extends StatelessWidget {
+  const _NotAnsweredTag({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: t.neutralFill, borderRadius: BorderRadius.circular(8)),
+      child: Text('Not answered', style: WoundText.chip.copyWith(fontSize: 11.5, color: t.neutral)),
+    );
+  }
+}
+
+/// How many questions are answered, with a thin bar; what is left is saved as not recorded.
+class _Progress extends StatelessWidget {
+  const _Progress({required this.answered, required this.total});
+
+  final int answered;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final left = total - answered;
+    return Semantics(
+      container: true,
+      child: Column(
+        key: const Key('answeredProgress'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '$answered of $total questions answered',
+            style: WoundText.subhead.copyWith(fontSize: 14, fontWeight: FontWeight.w600, color: t.label),
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: LinearProgressIndicator(
+              value: total == 0 ? 0 : answered / total,
+              minHeight: 6,
+              color: t.tint,
+              backgroundColor: t.fill,
+            ),
+          ),
+          if (left > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Questions left unanswered are saved as Not recorded.',
+              style: WoundText.footnote.copyWith(color: t.secondaryLabel),
+            ),
+          ],
         ],
       ),
     );
@@ -321,8 +491,9 @@ class _Avatar extends StatelessWidget {
   }
 }
 
-/// One question with its answers as equal choices, each in English with the second language under it. "Not recorded"
-/// is always offered and never treated as "no" (§3).
+/// One question with its answers as equal choices, each in the form language (with the English term under it in
+/// Sinhala or Tamil). "Not recorded" is always offered and never treated as "no" (§3). Until [answered], no choice is
+/// highlighted, even though the value is still `not_recorded`.
 class ChoiceQuestion extends StatelessWidget {
   const ChoiceQuestion({
     super.key,
@@ -330,12 +501,16 @@ class ChoiceQuestion extends StatelessWidget {
     required this.value,
     required this.language,
     required this.onChanged,
+    this.answered = true,
   });
 
   final String field;
   final String value;
-  final SecondLanguage language;
+  final FormLanguage language;
   final ValueChanged<String> onChanged;
+
+  /// False while the clinician hasn't touched this question on this screen.
+  final bool answered;
 
   @override
   Widget build(BuildContext context) {
@@ -344,14 +519,14 @@ class ChoiceQuestion extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _QuestionLabel(name, language),
+        _QuestionLabel(field, language, answered: answered),
         ChoiceGrid<String>(
-          semanticLabel: name.en,
+          semanticLabel: answered ? name.en : '${name.en}, not answered',
           choices: [
             for (final v in ClinicalLabels.choices[field]!)
-              Choice(v, ClinicalLabels.answer(v).en, ClinicalLabels.answer(v).second(language)),
+              Choice(v, ClinicalLabels.answer(v).main(language), ClinicalLabels.answer(v).sub(language)),
           ],
-          selected: value,
+          selected: answered ? value : null,
           onChanged: onChanged,
         ),
       ],
@@ -361,8 +536,9 @@ class ChoiceQuestion extends StatelessWidget {
 
 /// New wound, or a follow-up of an earlier one (so the healing trend compares the same wound).
 class _WoundChoice extends StatelessWidget {
-  const _WoundChoice({required this.followUpOf, required this.onNew, required this.onFollowUp});
+  const _WoundChoice({required this.language, required this.followUpOf, required this.onNew, required this.onFollowUp});
 
+  final FormLanguage language;
   final AssessmentView? followUpOf;
   final VoidCallback onNew;
   final VoidCallback onFollowUp;
@@ -376,8 +552,8 @@ class _WoundChoice extends StatelessWidget {
           Expanded(
             child: ChoiceButton(
               key: const Key('newWound'),
-              en: 'New wound',
-              second: 'නව වණයක් · புதிய புண்',
+              en: ClinicalLabels.newWound.main(language),
+              second: ClinicalLabels.newWound.sub(language),
               selected: followUpOf == null,
               onPressed: onNew,
             ),
@@ -386,8 +562,8 @@ class _WoundChoice extends StatelessWidget {
           Expanded(
             child: ChoiceButton(
               key: const Key('followUpWound'),
-              en: 'Follow-up',
-              second: 'පසු විපරම · தொடர் கண்காணிப்பு',
+              en: ClinicalLabels.followUp.main(language),
+              second: ClinicalLabels.followUp.sub(language),
               selected: followUpOf != null,
               onPressed: onFollowUp,
             ),
@@ -409,12 +585,14 @@ class _WoundChoice extends StatelessWidget {
 
 String _date(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
 
-/// The ulcer site as chosen on the foot map, or "not recorded"; a tap opens the map.
+/// The ulcer site as chosen on the foot map, or "not recorded", or "no site chosen" before it is answered; a tap opens
+/// the map.
 class _SiteField extends StatelessWidget {
-  const _SiteField({required this.code, required this.language, required this.onTap});
+  const _SiteField({required this.code, required this.answered, required this.language, required this.onTap});
 
   final String code;
-  final SecondLanguage language;
+  final bool answered;
+  final FormLanguage language;
   final VoidCallback onTap;
 
   @override
@@ -422,14 +600,16 @@ class _SiteField extends StatelessWidget {
     final t = context.tokens;
     final field = ClinicalLabels.field('ulcerLocation');
     final site = ClinicalLabels.site(code);
+    final title = answered ? site.main(language) : 'No site chosen';
+    final sub = answered ? site.sub(language) : 'Tap to mark it on the foot map';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _QuestionLabel(field, language),
+        _QuestionLabel('ulcerLocation', language, answered: answered),
         Pressable(
           key: const Key('ulcerSite'),
           onPressed: onTap,
-          semanticLabel: '${field.en}: ${site.en}. Open the foot map.',
+          semanticLabel: '${field.en}: ${answered ? site.en : 'not answered'}. Open the foot map.',
           excludeChildSemantics: true,
           borderRadius: BorderRadius.circular(WoundRadii.notice),
           child: Container(
@@ -447,7 +627,9 @@ class _SiteField extends StatelessWidget {
                   height: 40,
                   decoration: BoxDecoration(color: t.tintFill, shape: BoxShape.circle),
                   child: Icon(
-                    code == ClinicalLabels.notRecorded ? Icons.add_location_alt_outlined : Icons.location_on_rounded,
+                    !answered || code == ClinicalLabels.notRecorded
+                        ? Icons.add_location_alt_outlined
+                        : Icons.location_on_rounded,
                     size: 21,
                     color: t.tint,
                   ),
@@ -458,10 +640,10 @@ class _SiteField extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        site.en,
+                        title,
                         style: WoundText.subhead.copyWith(fontSize: 15, fontWeight: FontWeight.w700, color: t.label),
                       ),
-                      Text(site.second(language), style: WoundText.footnote.copyWith(color: t.secondaryLabel)),
+                      if (sub != null) Text(sub, style: WoundText.footnote.copyWith(color: t.secondaryLabel)),
                     ],
                   ),
                 ),

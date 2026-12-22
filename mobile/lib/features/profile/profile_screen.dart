@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
 import '../../app/connection.dart';
+import '../../app/form_language_setting.dart';
 import '../../core/ui/ui.dart' hide SyncStatus;
 import '../../core/widgets.dart' show InitialsAvatar, formatTime;
 import '../account/account_screen.dart';
+import '../assessment/clinical_labels.dart' show FormLanguage;
 import '../sync/data/app_database.dart';
 import '../sync/data/queue_repository.dart';
 import '../sync/engine/sync_scheduler.dart';
@@ -57,6 +59,60 @@ class ProfileScreen extends StatelessWidget {
       );
     },
   );
+
+  /// The assessment form's language. Sinhala and Tamil keep the English term under each name, and the saved answers are
+  /// the same codes in every language.
+  Future<void> _pickFormLanguage(BuildContext context) async {
+    final current = services.formLanguage.value;
+    final picked = await showWoundSheet<FormLanguage>(
+      context: context,
+      large: false,
+      builder: (context) {
+        final t = context.tokens;
+        return SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SheetHeader(
+                title: 'Form language',
+                trailing: SheetCloseButton(label: 'Close'),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final language in FormLanguage.values)
+                      Semantics(
+                        inMutuallyExclusiveGroup: true,
+                        checked: language == current,
+                        child: ListRow(
+                          key: Key('formLanguage-${language.name}'),
+                          title: FormLanguageSetting.nameOf(language),
+                          titleStyle: WoundText.subhead.copyWith(fontSize: 15.5, color: t.label),
+                          trailing: language == current ? Icon(Icons.check_rounded, color: t.tint) : null,
+                          onPressed: () => Navigator.pop(context, language),
+                        ),
+                      ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Changes the words on the assessment form and the foot map. Sinhala and Tamil show the English '
+                      'term under each name; the translations are drafts still to be checked by a native-speaking '
+                      'clinician. The answers saved are the same in every language.',
+                      style: WoundText.footnote.copyWith(height: 1.45, color: t.secondaryLabel),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (picked != null) await services.formLanguage.choose(picked);
+  }
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -137,6 +193,16 @@ class ProfileScreen extends StatelessWidget {
                 MaterialPageRoute<void>(
                   builder: (_) => AccountScreen(services: services, onSignedOut: onSignedOut),
                 ),
+              ),
+            ),
+            ValueListenableBuilder<FormLanguage>(
+              valueListenable: services.formLanguage,
+              builder: (context, language, _) => _SettingRow(
+                key: const Key('formLanguage'),
+                icon: Icons.translate_rounded,
+                label: 'Form language',
+                sub: FormLanguageSetting.nameOf(language),
+                onTap: () => _pickFormLanguage(context),
               ),
             ),
             ValueListenableBuilder<SyncStatus>(

@@ -151,6 +151,43 @@ void main() {
       expect(find.text('සටහන් කර නැත'), findsOneWidget, reason: 'both languages are shown');
     });
 
+    testWidgets('choice grid: with nothing selected no answer is highlighted, and a choice can be one line', (
+      tester,
+    ) async {
+      String? value;
+      await tester.pumpWidget(
+        _host(
+          StatefulBuilder(
+            builder: (context, setState) => ChoiceGrid<String>(
+              choices: const [Choice('present', 'Present'), Choice('not_recorded', 'Not recorded')],
+              selected: value,
+              onChanged: (v) => setState(() => value = v),
+              choiceKey: (v) => Key('c-$v'),
+            ),
+          ),
+        ),
+      );
+      Color? fill(String v) =>
+          (tester
+                      .widget<AnimatedContainer>(
+                        find.descendant(of: find.byKey(Key('c-$v')), matching: find.byType(AnimatedContainer)),
+                      )
+                      .decoration!
+                  as BoxDecoration)
+              .color;
+      expect(fill('present'), isNot(WoundTokens.light.primary));
+      expect(fill('not_recorded'), isNot(WoundTokens.light.primary), reason: 'not answered is not shown as chosen');
+      expect(
+        find.descendant(of: find.byKey(const Key('c-present')), matching: find.byType(WholeWordsText)),
+        findsOneWidget,
+        reason: 'no second line when there is none',
+      );
+      await tester.tap(find.byKey(const Key('c-not_recorded')));
+      await tester.pump();
+      expect(value, 'not_recorded');
+      expect(fill('not_recorded'), WoundTokens.light.primary);
+    });
+
     testWidgets('a status badge always has words, and an icon when given', (tester) async {
       await tester.pumpWidget(_host(const StatusBadge('Synced', tone: StatusTone.success, icon: WoundIcons.check)));
       expect(find.text('Synced'), findsOneWidget);

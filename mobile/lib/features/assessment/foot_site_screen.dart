@@ -4,24 +4,22 @@ import '../../core/ui/ui.dart';
 import 'clinical_labels.dart';
 import 'foot_map.dart';
 
-/// Choosing the ulcer site on a drawing of the foot. A tap highlights the region and names it in English and the second
-/// language; Done returns its code. "Not recorded" and a plain list stay available, so the drawing is never the only way.
+/// Choosing the ulcer site on a drawing of the foot. A tap highlights the region and names it in the form language
+/// (with the English term under it in Sinhala or Tamil); Done returns its code. "Not recorded" and a plain list stay
+/// available, so the drawing is never the only way.
 class FootSiteScreen extends StatefulWidget {
-  const FootSiteScreen({super.key, this.initial, this.language = SecondLanguage.sinhala});
+  const FootSiteScreen({super.key, this.initial, this.language = FormLanguage.english});
 
   final String? initial;
-  final SecondLanguage language;
+  final FormLanguage language;
 
   /// Opens the screen; the chosen code, or null when closed without Done.
-  static Future<String?> pick(
-    BuildContext context, {
-    String? initial,
-    SecondLanguage language = SecondLanguage.sinhala,
-  }) => Navigator.of(context).push<String>(
-    MaterialPageRoute(
-      builder: (_) => FootSiteScreen(initial: initial, language: language),
-    ),
-  );
+  static Future<String?> pick(BuildContext context, {String? initial, FormLanguage language = FormLanguage.english}) =>
+      Navigator.of(context).push<String>(
+        MaterialPageRoute(
+          builder: (_) => FootSiteScreen(initial: initial, language: language),
+        ),
+      );
 
   @override
   State<FootSiteScreen> createState() => _FootSiteScreenState();
@@ -71,17 +69,15 @@ class _FootSiteScreenState extends State<FootSiteScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                chosen.en,
+                                chosen.main(widget.language),
                                 style: WoundText.subhead.copyWith(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
                                   color: t.onTintFill,
                                 ),
                               ),
-                              Text(
-                                chosen.second(widget.language),
-                                style: WoundText.footnote.copyWith(color: t.mutedLabel),
-                              ),
+                              if (chosen.sub(widget.language) case final sub?)
+                                Text(sub, style: WoundText.footnote.copyWith(color: t.mutedLabel)),
                             ],
                           ),
                   ),
@@ -99,17 +95,23 @@ class _FootSiteScreenState extends State<FootSiteScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text('Not recorded', style: WoundText.headline.copyWith(fontSize: 14.5, color: t.label)),
                         Text(
-                          ClinicalLabels.answer(ClinicalLabels.notRecorded).second(widget.language),
+                          ClinicalLabels.answer(ClinicalLabels.notRecorded).main(widget.language),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: WoundText.caption.copyWith(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w500,
-                            color: t.mutedLabel,
-                          ),
+                          style: WoundText.headline.copyWith(fontSize: 14.5, color: t.label),
                         ),
+                        if (ClinicalLabels.answer(ClinicalLabels.notRecorded).sub(widget.language) case final sub?)
+                          Text(
+                            sub,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: WoundText.caption.copyWith(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
+                              color: t.mutedLabel,
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -225,17 +227,17 @@ class _FootSiteScreenState extends State<FootSiteScreen> {
                                 value: code,
                                 minTileHeight: 58,
                                 title: Text(
-                                  ClinicalLabels.site(code).en,
+                                  ClinicalLabels.site(code).main(widget.language),
                                   style: WoundText.subhead.copyWith(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w600,
                                     color: t.label,
                                   ),
                                 ),
-                                subtitle: Text(
-                                  ClinicalLabels.site(code).second(widget.language),
-                                  style: WoundText.footnote.copyWith(color: t.secondaryLabel),
-                                ),
+                                subtitle: switch (ClinicalLabels.site(code).sub(widget.language)) {
+                                  final sub? => Text(sub, style: WoundText.footnote.copyWith(color: t.secondaryLabel)),
+                                  null => null,
+                                },
                               ),
                               if (code != ClinicalLabels.sites.keys.last)
                                 Container(

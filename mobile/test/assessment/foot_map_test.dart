@@ -97,7 +97,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('Done waits for a site; a tap names it in English and Sinhala; Done returns its code', (tester) async {
+    testWidgets('Done waits for a site; a tap names it (Sinhala with the English under it); Done returns its code', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.6;
       addTearDown(tester.view.reset);
@@ -106,7 +108,7 @@ void main() {
         MaterialApp(
           home: Builder(
             builder: (context) => TextButton(
-              onPressed: () async => picked = await FootSiteScreen.pick(context),
+              onPressed: () async => picked = await FootSiteScreen.pick(context, language: FormLanguage.sinhala),
               child: const Text('open'),
             ),
           ),
@@ -140,6 +142,9 @@ void main() {
         find.descendant(of: find.byKey(const Key('chosenSite')), matching: find.text('Tip of the big toe')),
         findsOneWidget,
       );
+      // English is the default and shows English only.
+      expect(find.text(ClinicalLabels.site('apex_hallux').si), findsNothing);
+      expect(find.text(ClinicalLabels.site('apex_hallux').ta), findsNothing);
     });
 
     testWidgets('Not recorded returns not_recorded, never a site', (tester) async {

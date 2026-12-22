@@ -17,6 +17,7 @@ import '../features/sync/data/patient_repository.dart';
 import '../features/sync/data/queue_repository.dart';
 import '../features/sync/engine/sync_engine.dart';
 import '../features/sync/engine/sync_scheduler.dart';
+import 'form_language_setting.dart';
 
 /// The backend address. Set it with --dart-define=SYNC_BASE_URL=... ; by default it points at the
 /// emulator's view of your computer.
@@ -27,8 +28,9 @@ const syncBaseUrl = String.fromEnvironment('SYNC_BASE_URL', defaultValue: 'http:
 class AppServices {
   AppServices({required this.db, required this.queue, required this.figures, required this.patients, required this.api,
       required this.auth, required this.engine, required this.scheduler, required this.analyzer, required this.account,
-      this.photoSource = const SamplePhotoSource(), MediaStore? media})
-      : media = media ?? MemoryMediaStore();
+      this.photoSource = const SamplePhotoSource(), MediaStore? media, FormLanguageSetting? formLanguage})
+      : media = media ?? MemoryMediaStore(),
+        formLanguage = formLanguage ?? FormLanguageSetting();
 
   final AppDatabase db;
   final QueueRepository queue;
@@ -50,6 +52,9 @@ class AppServices {
 
   /// Where each assessment's photo and wound outline are kept on this phone (never uploaded).
   final MediaStore media;
+
+  /// The form's language, chosen in Settings (English, Sinhala or Tamil).
+  final FormLanguageSetting formLanguage;
 
   /// The setup for a real phone: encrypted database, Keystore secrets and real connectivity. Tests pass fakes instead.
   static Future<AppServices> open({
@@ -84,6 +89,8 @@ class AppServices {
         online: online ??
             Connectivity().onConnectivityChanged.map((r) => r.any((c) => c != ConnectivityResult.none)),
         clock: clock);
+    final formLanguage = FormLanguageSetting(store);
+    await formLanguage.load();
     return AppServices(
         db: database,
         queue: queue,
@@ -96,7 +103,8 @@ class AppServices {
         analyzer: analyzer ?? SampleWoundAnalyzer(),
         account: account ?? HttpAccountApi(Uri.parse(syncBaseUrl), auth),
         photoSource: photoSource ?? const SamplePhotoSource(),
-        media: media);
+        media: media,
+        formLanguage: formLanguage);
   }
 
   /// Signs in on the identity service's page with this phone's device id, and remembers who signed in

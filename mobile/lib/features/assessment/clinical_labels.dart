@@ -5,8 +5,9 @@
 /// must check them before clinical use. Terms with no common local word keep the English term in brackets.
 library;
 
-/// The language shown under the English.
-enum SecondLanguage { sinhala, tamil }
+/// The language the form is shown in, chosen in Settings. English shows English only; Sinhala and Tamil show that
+/// language with the English term under it, because the translations are drafts (see REVIEW NEEDED above).
+enum FormLanguage { english, sinhala, tamil }
 
 /// One name in three languages.
 class Trilingual {
@@ -16,11 +17,23 @@ class Trilingual {
   final String si;
   final String ta;
 
-  String second(SecondLanguage language) => language == SecondLanguage.sinhala ? si : ta;
+  /// The name to show first in [language].
+  String main(FormLanguage language) => switch (language) {
+    FormLanguage.english => en,
+    FormLanguage.sinhala => si,
+    FormLanguage.tamil => ta,
+  };
+
+  /// The line under it: the English term in Sinhala or Tamil, nothing in English.
+  String? sub(FormLanguage language) => language == FormLanguage.english ? null : en;
 }
 
 abstract final class ClinicalLabels {
   static const notRecorded = 'not_recorded';
+
+  /// New wound or a follow-up of an earlier one (not a contract field: it decides the woundId).
+  static const newWound = Trilingual('New wound', 'නව වණයක්', 'புதிய புண்');
+  static const followUp = Trilingual('Follow-up', 'පසු විපරම', 'தொடர் கண்காணிப்பு');
 
   /// The form's questions.
   static const fields = <String, Trilingual>{

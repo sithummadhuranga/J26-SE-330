@@ -3,17 +3,18 @@ import 'package:flutter/material.dart';
 import '../theme.dart';
 import 'pressable.dart';
 
-/// One answer in a [ChoiceGrid]: its value, its English name and its name in the second language.
+/// One answer in a [ChoiceGrid]: its value, its name in the form language ([en] in English) and, when there is one, a
+/// second line under it (the English term when the form is in Sinhala or Tamil).
 @immutable
 class Choice<T> {
-  const Choice(this.value, this.en, this.second);
+  const Choice(this.value, this.en, [this.second]);
   final T value;
   final String en;
-  final String second;
+  final String? second;
 }
 
-/// The clinical choice grid (§6): equal answers in rows of three, each 56 tall, English (13.5 Bold) with the second
-/// language under it (11). The selected answer is ink with white text; the others are light glass with a border.
+/// The clinical choice grid (§6): equal answers in rows of three, each 56 tall, the name (13.5 Bold) with the second
+/// line under it (11) when there is one. With [selected] null no answer is highlighted (a question not answered yet). The selected answer is ink with white text; the others are light glass with a border.
 /// "Not recorded" is passed in like any other answer and looks exactly like the others (rule 1).
 class ChoiceGrid<T> extends StatelessWidget {
   const ChoiceGrid({
@@ -91,14 +92,16 @@ class ChoiceButton extends StatelessWidget {
   const ChoiceButton({
     super.key,
     required this.en,
-    required this.second,
+    this.second,
     required this.selected,
     required this.onPressed,
     this.width,
   });
 
   final String en;
-  final String second;
+
+  /// The line under [en]; none when null.
+  final String? second;
   final bool selected;
   final VoidCallback onPressed;
 
@@ -118,7 +121,7 @@ class ChoiceButton extends StatelessWidget {
       child: Pressable(
         onPressed: onPressed,
         selected: selected,
-        semanticLabel: '$en, $second',
+        semanticLabel: second == null ? en : '$en, $second',
         excludeChildSemantics: true,
         borderRadius: BorderRadius.circular(WoundRadii.field),
         child: AnimatedContainer(
@@ -140,15 +143,16 @@ class ChoiceButton extends StatelessWidget {
                 maxWidth: _textWidth,
                 style: WoundText.fieldLabel.copyWith(fontWeight: FontWeight.w700, height: 1.25, color: fg),
               ),
-              WholeWordsText(
-                second,
-                maxWidth: _textWidth,
-                style: WoundText.caption.copyWith(
-                  fontSize: 11,
-                  height: 1.3,
-                  color: selected ? t.onPrimary : t.secondaryLabel,
+              if (second != null)
+                WholeWordsText(
+                  second!,
+                  maxWidth: _textWidth,
+                  style: WoundText.caption.copyWith(
+                    fontSize: 11,
+                    height: 1.3,
+                    color: selected ? t.onPrimary : t.secondaryLabel,
+                  ),
                 ),
-              ),
             ],
           ),
         ),

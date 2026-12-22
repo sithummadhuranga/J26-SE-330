@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melanin_wound_cdss/app/app_services.dart';
 import 'package:melanin_wound_cdss/app/app_shell.dart';
+import 'package:melanin_wound_cdss/app/form_language_setting.dart';
 import 'package:melanin_wound_cdss/core/theme.dart';
 import 'package:melanin_wound_cdss/features/account/account_api.dart';
 import 'package:melanin_wound_cdss/features/assessment/analysis/wound_analyzer.dart';
+import 'package:melanin_wound_cdss/features/assessment/clinical_labels.dart';
+import 'package:melanin_wound_cdss/features/assessment/new_assessment_screen.dart';
 import 'package:melanin_wound_cdss/features/sync/api/sync_api.dart';
 import 'package:melanin_wound_cdss/features/sync/auth/auth_session.dart';
 import 'package:melanin_wound_cdss/features/sync/data/app_database.dart';
@@ -18,6 +21,7 @@ void main() {
   late AppServices services;
   late FakeGateway gateway;
   late _FakeAccountApi account;
+  late MemorySecretStore secrets;
   var signedOut = 0;
 
   /// Lets the in-memory database (on the same isolate) and Drift's stream updates run on the test's fake clock.
@@ -35,9 +39,10 @@ void main() {
       ..devicePixelRatio = 2.6;
     addTearDown(tester.view.reset);
     gateway = FakeGateway();
+    secrets = MemorySecretStore();
     services = await AppServices.open(
       db: AppDatabase.inMemory(),
-      secrets: MemorySecretStore(),
+      secrets: secrets,
       api: gateway,
       browser: FakeBrowserSignIn(gateway),
       online: const Stream.empty(),
@@ -77,6 +82,7 @@ void main() {
 
     await tapAndSettle(tester, find.byKey(const Key('newAssessment')));
     expect(find.text('New Assessment'), findsOneWidget);
+    expect(find.text('ඇත'), findsNothing, reason: 'English is the default form language and shows English only');
     await tapAndSettle(
       tester,
       find.descendant(of: find.byKey(const Key('pedalPulses')), matching: find.text('Present')),
@@ -87,6 +93,8 @@ void main() {
     );
 
     await tapAndSettle(tester, find.byKey(const Key('takePhoto')));
+    expect(find.text('5 questions not answered'), findsOneWidget, reason: 'the photo waits for the go-ahead');
+    await tapAndSettle(tester, find.byKey(const Key('continueToPhoto')));
     await tapAndSettle(tester, find.byKey(const Key('shutter')));
     expect(find.text('Review Image'), findsOneWidget);
     await tapAndSettle(tester, find.byKey(const Key('useImage')));
@@ -131,6 +139,98 @@ void main() {
     await tapAndSettle(tester, find.byKey(const Key('done')));
     expect(find.text('No assessments yet'), findsNothing);
     expect(find.text('Advice ready'), findsOneWidget, reason: 'Home lists the new assessment');
+    await close(tester);
+  });
+
+  testWidgets('skipped questions: nothing chosen yet, the round button counts them, the sheet names them', (
+    tester,
+  ) async {
+    await open(tester);
+    await tapAndSettle(tester, find.byKey(const Key('newAssessment')));
+    for (final q in NewAssessmentScreen.questions) {
+      expect(find.byKey(Key('notAnswered-$q')), findsOneWidget, reason: '$q starts not answered');
+    }
+    expect(find.text('7'), findsOneWidget, reason: 'the badge on the round button');
+    expect(find.text('0 of 7 questions answered'), findsOneWidget);
+
+    await tapAndSettle(
+      tester,
+      find.descendant(of: find.byKey(const Key('pedalPulses')), matching: find.text('Present')),
+    );
+    await tapAndSettle(
+      tester,
+      find.descendant(of: find.byKey(const Key('probeToBone')), matching: find.text('Not recorded')),
+    );
+    expect(find.byKey(const Key('notAnswered-pedalPulses')), findsNothing);
+    expect(find.byKey(const Key('notAnswered-probeToBone')), findsNothing, reason: 'choosing Not recorded answers it');
+    expect(find.text('2 of 7 questions answered'), findsOneWidget);
+    expect(find.text('5'), findsOneWidget);
+
+    // The round button is in reach at the top of the form; the sheet names what is left and what that means.
+    final form = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.byKey(const Key('ulcerSite')), -300, scrollable: form);
+    await tester.tap(find.byKey(const Key('toPhoto')));
+    await settle(tester);
+    expect(find.text('5 questions not answered'), findsOneWidget);
+    expect(
+      find.text(
+        'Ulcer site, Protective sensation, Infection grade (IWGDF/IDSA), Toe deformity, Earlier ulcer on the sole '
+        '(healed). They will be saved as Not recorded, and guidance that depends on them will be withheld.',
+      ),
+      findsOneWidget,
+    );
+
+    // Answer them: back on the form, with the first unanswered question (the site) in view.
+    await tester.tap(find.text('Answer them'));
+    await settle(tester);
+    expect(find.text('5 questions not answered'), findsNothing);
+    expect(find.byKey(const Key('shutter')), findsNothing);
+    expect(find.byKey(const Key('ulcerSite')).hitTestable(), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('toPhoto')));
+    await settle(tester);
+    await tapAndSettle(tester, find.byKey(const Key('continueToPhoto')));
+    expect(find.byKey(const Key('shutter')), findsOneWidget, reason: 'going on is never blocked');
+    await close(tester);
+  });
+
+  testWidgets('form language: chosen in Settings, remembered, and only that language with English under it', (
+    tester,
+  ) async {
+    await open(tester);
+    await tapAndSettle(tester, find.byKey(const Key('tab-Profile')));
+    expect(find.byKey(const Key('setting-Form language')), findsOneWidget);
+    expect(find.text('English'), findsOneWidget);
+    await tapAndSettle(tester, find.byKey(const Key('formLanguage')));
+    await tapAndSettle(tester, find.byKey(const Key('formLanguage-tamil')));
+    expect(find.text('தமிழ் (Tamil)'), findsOneWidget);
+    expect(secrets.values['form_language_v1'], 'tamil', reason: 'remembered on the phone');
+
+    await tapAndSettle(tester, find.byKey(const Key('tab-Home')));
+    await tapAndSettle(tester, find.byKey(const Key('newAssessment')));
+    final pulses = find.byKey(const Key('pedalPulses'));
+    expect(find.descendant(of: pulses, matching: find.text('பாத நாடித் துடிப்பு (pedal pulses)')), findsOneWidget);
+    expect(find.descendant(of: pulses, matching: find.text('Pedal pulses')), findsOneWidget, reason: 'English below');
+    expect(find.descendant(of: pulses, matching: find.text('உள்ளது')), findsOneWidget);
+    expect(find.text('පාදයේ නාඩි වැටීම (pedal pulses)'), findsNothing, reason: 'no Sinhala in Tamil mode');
+    expect(find.byKey(const Key('secondLanguage')), findsNothing, reason: 'the old toggle is gone');
+
+    // The saved answer is the same code in every language.
+    await tapAndSettle(tester, find.descendant(of: pulses, matching: find.text('உள்ளது')));
+    await tapAndSettle(tester, find.byKey(const Key('takePhoto')));
+    await tapAndSettle(tester, find.byKey(const Key('continueToPhoto')));
+    await tapAndSettle(tester, find.byKey(const Key('shutter')));
+    await tapAndSettle(tester, find.byKey(const Key('useImage')));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+    }
+    expect(gateway.storedEvents.values.single['clinicalAssessment']['pedalPulses'], 'present');
+
+    // A new start reads the saved choice.
+    final again = FormLanguageSetting(secrets);
+    await again.load();
+    expect(again.value, FormLanguage.tamil);
     await close(tester);
   });
 
@@ -200,6 +300,7 @@ void main() {
     await open(tester, signIn: false);
     await tapAndSettle(tester, find.byKey(const Key('newAssessment')));
     await tapAndSettle(tester, find.byKey(const Key('takePhoto')));
+    await tapAndSettle(tester, find.byKey(const Key('continueToPhoto')));
     await tapAndSettle(tester, find.byKey(const Key('shutter')));
     await tapAndSettle(tester, find.byKey(const Key('useImage')));
     for (var i = 0; i < 6; i++) {
@@ -216,6 +317,7 @@ void main() {
     await open(tester, analyzer: _FailingAnalyzer());
     await tapAndSettle(tester, find.byKey(const Key('newAssessment')));
     await tapAndSettle(tester, find.byKey(const Key('takePhoto')));
+    await tapAndSettle(tester, find.byKey(const Key('continueToPhoto')));
     await tapAndSettle(tester, find.byKey(const Key('shutter')));
     await tapAndSettle(tester, find.byKey(const Key('useImage')));
     for (var i = 0; i < 4; i++) {
