@@ -104,11 +104,21 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
         .watch();
   }
 
-  Stream<RecommendationLocalData?> _advice(int revision) {
+  /// The newest guidance on the phone for this assessment. While a newer revision (added details) waits for its own,
+  /// this is the earlier revision's, so the clinician never loses the guidance they had.
+  Stream<RecommendationLocalData?> _newestAdvice() {
     final db = widget.services.db;
-    return (db.select(
-      db.recommendationLocal,
-    )..where((r) => r.assessmentId.equals(widget.assessmentId) & r.revision.equals(revision))).watchSingleOrNull();
+    return (db.select(db.recommendationLocal)
+          ..where((r) => r.assessmentId.equals(widget.assessmentId))
+          ..orderBy([(r) => OrderingTerm.desc(r.revision)])
+          ..limit(1))
+        .watchSingleOrNull();
+  }
+
+  /// After details were added from the guidance: fetch the new revision's guidance.
+  void _restartFetch() {
+    _next?.cancel();
+    _fetchGuidance();
   }
 
   @override
@@ -152,21 +162,25 @@ class _AssessmentDetailScreenState extends State<AssessmentDetailScreen> {
         ),
         // The guidance button stays in reach at the bottom while the summary scrolls (§6 sticky action bar).
         bottomNavigationBar: StreamBuilder<RecommendationLocalData?>(
-          stream: _advice(v.revision),
+          stream: _newestAdvice(),
           builder: (context, adviceSnap) => _GuidanceButton(
             advice: adviceSnap.data,
+            revision: v.revision,
             status: v.status,
             lastSync: _lastSync,
             slow: _slow,
-            onOpen: (advice) => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => GuidanceScreen(
-                  services: widget.services,
-                  payload: jsonDecode(advice.payloadJson) as Map<String, dynamic>,
-                  receivedAt: advice.receivedAt,
+            onOpen: (advice) async {
+              final added = await Navigator.of(context).push<bool>(
+                MaterialPageRoute(
+                  builder: (_) => GuidanceScreen(
+                    services: widget.services,
+                    payload: jsonDecode(advice.payloadJson) as Map<String, dynamic>,
+                    receivedAt: advice.receivedAt,
+                  ),
                 ),
-              ),
-            ),
+              );
+              if (added == true && mounted) _restartFetch();
+            },
           ),
         ),
         body: WoundBackdrop(
@@ -524,13 +538,18 @@ class _AreaCard extends StatelessWidget {
 class _GuidanceButton extends StatelessWidget {
   const _GuidanceButton({
     required this.advice,
+    required this.revision,
     required this.status,
     required this.lastSync,
     required this.slow,
     required this.onOpen,
   });
 
+  /// The newest guidance on the phone; it may be for an earlier revision than [revision].
   final RecommendationLocalData? advice;
+
+  /// The assessment's latest revision, whose [status] is shown.
+  final int revision;
   final QueueStatus status;
   final SyncReport? lastSync;
   final bool slow;
@@ -540,7 +559,10 @@ class _GuidanceButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final ready = advice != null;
-    final (wait, why) = describeGuidanceWait(status, lastSync, slow: slow);
+    // Guidance for an earlier revision, while the latest (added details) waits for its own.
+    final earlier = ready && advice!.revision < revision;
+    final (wait, rawWhy) = describeGuidanceWait(status, lastSync, slow: slow);
+    final why = earlier ? 'Showing the guidance from before the added details. Updated guidance: $rawWhy' : rawWhy;
     final (Widget icon, Color colour) = switch (wait) {
       GuidanceWait.preparing => (
         SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: t.tint)),
@@ -551,7 +573,7 @@ class _GuidanceButton extends StatelessWidget {
       GuidanceWait.none => (Icon(Icons.info_outline_rounded, size: 16, color: t.secondaryLabel), t.secondaryLabel),
     };
     return StickyActionBar(
-      status: ready
+      status: ready && !earlier
           ? null
           : Row(
               key: Key('guidance-${wait.name}'),

@@ -19,12 +19,16 @@ import 'foot_site_screen.dart';
 /// chosen "Not recorded". Both are still saved as `not_recorded` (§3): which questions were touched is kept on this
 /// screen only and never saved or sent.
 class NewAssessmentScreen extends StatefulWidget {
-  const NewAssessmentScreen({super.key, required this.services, this.patient});
+  const NewAssessmentScreen({super.key, required this.services, this.patient, this.followUpOf});
 
   final AppServices services;
 
   /// Already filled in when the assessment was started from a patient's record.
   final PatientLocalData? patient;
+
+  /// Set when started as the follow-up of an earlier assessment's wound (from its guidance), so the healing trend can be
+  /// worked out; the nurse can still switch to a new wound.
+  final AssessmentView? followUpOf;
 
   /// The questions in the order they appear: the ulcer site, then the clinical assessment.
   static const questions = [
@@ -58,9 +62,26 @@ class _NewAssessmentScreenState extends State<NewAssessmentScreen> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.followUpOf case final earlier?) _followUp(earlier);
+  }
+
+  @override
   void dispose() {
     _assessmentId.dispose();
     super.dispose();
+  }
+
+  /// Makes this assessment a follow-up of [earlier]'s wound. The same wound is at the same site, so the site is copied
+  /// when none is chosen yet (a copied site counts as answered); the nurse can still change it.
+  void _followUp(AssessmentView earlier) {
+    _followUpOf = earlier;
+    _draft.followUpWoundId = earlier.woundId;
+    if (_draft.ulcerLocation == ClinicalLabels.notRecorded) {
+      _draft.ulcerLocation = earlier.clinical('ulcerLocation');
+      if (_draft.ulcerLocation != ClinicalLabels.notRecorded) _answered.add('ulcerLocation');
+    }
   }
 
   Future<void> _pickSite() async {
@@ -94,15 +115,7 @@ class _NewAssessmentScreenState extends State<NewAssessmentScreen> {
       builder: (_) => _EarlierWoundPicker(views: perWound),
     );
     if (picked == null || !mounted) return;
-    setState(() {
-      _followUpOf = picked;
-      _draft.followUpWoundId = picked.woundId;
-      // The same wound is at the same site; the nurse can still change it. A copied site counts as answered.
-      if (_draft.ulcerLocation == ClinicalLabels.notRecorded) {
-        _draft.ulcerLocation = picked.clinical('ulcerLocation');
-        if (_draft.ulcerLocation != ClinicalLabels.notRecorded) _answered.add('ulcerLocation');
-      }
-    });
+    setState(() => _followUp(picked));
   }
 
   Future<void> _pickPatient() async {
@@ -283,7 +296,7 @@ class _NewAssessmentScreenState extends State<NewAssessmentScreen> {
                       const SizedBox(height: 14),
                       KeyedSubtree(
                         key: _anchors['ulcerLocation'],
-                        child: _SiteField(
+                        child: UlcerSiteField(
                           code: _draft.ulcerLocation,
                           answered: _answered.contains('ulcerLocation'),
                           language: language,
@@ -502,6 +515,7 @@ class ChoiceQuestion extends StatelessWidget {
     required this.language,
     required this.onChanged,
     this.answered = true,
+    this.offerNotRecorded = true,
   });
 
   final String field;
@@ -511,6 +525,9 @@ class ChoiceQuestion extends StatelessWidget {
 
   /// False while the clinician hasn't touched this question on this screen.
   final bool answered;
+
+  /// False when adding missing details later: choosing "Not recorded" again would add nothing.
+  final bool offerNotRecorded;
 
   @override
   Widget build(BuildContext context) {
@@ -524,7 +541,8 @@ class ChoiceQuestion extends StatelessWidget {
           semanticLabel: answered ? name.en : '${name.en}, not answered',
           choices: [
             for (final v in ClinicalLabels.choices[field]!)
-              Choice(v, ClinicalLabels.answer(v).main(language), ClinicalLabels.answer(v).sub(language)),
+              if (offerNotRecorded || v != ClinicalLabels.notRecorded)
+                Choice(v, ClinicalLabels.answer(v).main(language), ClinicalLabels.answer(v).sub(language)),
           ],
           selected: answered ? value : null,
           onChanged: onChanged,
@@ -587,8 +605,14 @@ String _date(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toStr
 
 /// The ulcer site as chosen on the foot map, or "not recorded", or "no site chosen" before it is answered; a tap opens
 /// the map.
-class _SiteField extends StatelessWidget {
-  const _SiteField({required this.code, required this.answered, required this.language, required this.onTap});
+class UlcerSiteField extends StatelessWidget {
+  const UlcerSiteField({
+    super.key,
+    required this.code,
+    required this.answered,
+    required this.language,
+    required this.onTap,
+  });
 
   final String code;
   final bool answered;

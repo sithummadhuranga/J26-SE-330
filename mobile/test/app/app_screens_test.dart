@@ -234,6 +234,88 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('add missing details: revision 2 has only the added answers; earlier guidance stays until the new', (
+    tester,
+  ) async {
+    await open(tester);
+    gateway.withholdMissing = true;
+    await tapAndSettle(tester, find.byKey(const Key('newAssessment')));
+    await tapAndSettle(
+      tester,
+      find.descendant(of: find.byKey(const Key('pedalPulses')), matching: find.text('Present')),
+    );
+    await tapAndSettle(tester, find.byKey(const Key('takePhoto')));
+    await tapAndSettle(tester, find.byKey(const Key('continueToPhoto')));
+    await tapAndSettle(tester, find.byKey(const Key('shutter')));
+    await tapAndSettle(tester, find.byKey(const Key('useImage')));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+    }
+    expect(find.text('Assessment Summary'), findsOneWidget);
+    final first = gateway.storedEvents.values.single;
+
+    await tapAndSettle(tester, find.byKey(const Key('viewGuidance')));
+    expect(find.text('Evidence-Based Guidance'), findsOneWidget);
+    expect(find.byKey(const Key('addDetailsUntil')), findsOneWidget);
+    await tapAndSettle(tester, find.byKey(const Key('addDetails')));
+    expect(find.text('Add missing details'), findsOneWidget);
+    expect(find.byKey(const Key('add-pedalPulses')), findsNothing, reason: 'recorded at the visit: not offered');
+    final sensation = find.byKey(const Key('add-protectiveSensation'));
+    expect(sensation, findsOneWidget);
+    expect(find.descendant(of: sensation, matching: find.text('Not recorded')), findsNothing);
+    expect(find.text('Unlocks 1 withheld recommendation'), findsNWidgets(6), reason: 'each missing field holds one');
+    expect(tester.widget<ButtonStyleButton>(find.byKey(const Key('saveDetails'))).onPressed, isNull);
+
+    gateway.holdAdvice = true; // the new guidance takes a while
+    await tapAndSettle(tester, find.descendant(of: sensation, matching: find.text('Absent')));
+    await tapAndSettle(tester, find.byKey(const Key('saveDetails')));
+    await settle(tester, 50);
+    expect(find.text('Assessment Summary'), findsOneWidget, reason: 'back on the summary');
+
+    final second = gateway.storedEvents.values.singleWhere((e) => e['revision'] == 2);
+    expect(second['assessmentId'], first['assessmentId']);
+    expect(second['eventId'], isNot(first['eventId']));
+    for (final key in ['woundId', 'patientRef', 'capturedAt', 'analytics', 'schemaVersion']) {
+      expect(second[key], first[key], reason: '$key is unchanged');
+    }
+    final expected = {...first['clinicalAssessment'] as Map, 'protectiveSensation': 'absent'};
+    expect(second['clinicalAssessment'], expected, reason: 'only the added answer differs');
+
+    expect(find.textContaining('Showing the guidance from before the added details'), findsOneWidget);
+    expect(tester.widget<ButtonStyleButton>(find.byKey(const Key('viewGuidance'))).onPressed, isNotNull);
+
+    gateway.addChange('RECOMMENDATION_READY', first['assessmentId'] as String, 2);
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+    }
+    expect(find.textContaining('Showing the guidance from before the added details'), findsNothing);
+    expect(await services.queue.recommendationFor(first['assessmentId'] as String, 1), isNotNull, reason: 'kept');
+    expect(await services.queue.recommendationFor(first['assessmentId'] as String, 2), isNotNull);
+    await close(tester);
+  });
+
+  testWidgets('the healing trajectory is not offered as something to record; a follow-up of the wound starts instead', (
+    tester,
+  ) async {
+    await open(tester);
+    gateway
+      ..withholdMissing = true
+      ..withholdTrajectory = true; // a first visit: no earlier measurement
+    await services.queue.enqueue(sampleEvent(deviceId: await services.queue.deviceId()));
+    unawaited(services.scheduler.syncNow());
+    await settle(tester, 50);
+    await tapAndSettle(tester, find.text('Advice ready'));
+    await tapAndSettle(tester, find.byKey(const Key('viewGuidance')));
+    expect(find.byKey(const Key('trajectoryAtFollowUp')), findsOneWidget);
+    expect(find.textContaining('Record next: Healing trajectory'), findsNothing);
+    await tapAndSettle(tester, find.byKey(const Key('startFollowUp')));
+    expect(find.text('New Assessment'), findsOneWidget);
+    expect(find.byKey(const Key('followUpOf')), findsOneWidget, reason: 'started as a follow-up of the same wound');
+    await close(tester);
+  });
+
   testWidgets('patients: add one by label, and the label reaches the server on the next sync', (tester) async {
     await open(tester);
     await tapAndSettle(tester, find.byKey(const Key('tab-Patients')));

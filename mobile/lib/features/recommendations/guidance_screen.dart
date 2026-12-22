@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/app_services.dart';
 import '../../core/ui/ui.dart' hide SyncStatus;
 import '../../core/widgets.dart' show formatTime;
+import '../assessment/add_details_action.dart';
 import 'chat_api.dart';
 import 'chat_repository.dart';
 import 'chat_screen.dart';
@@ -36,7 +37,13 @@ class GuidanceScreen extends StatelessWidget {
     final citationList = _list('citations');
     final citations = {for (final c in citationList) c['tag'] as String? ?? '': c};
     final withheld = _list('withheld');
-    final recordNext = ((payload['nextBestAssessment'] as List?) ?? const []).whereType<String>().toList();
+    final nextBest = ((payload['nextBestAssessment'] as List?) ?? const []).whereType<String>().toList();
+    // The healing trajectory can't be recorded: it comes from the next follow-up of the same wound, said below.
+    final recordNext = [
+      for (final f in nextBest)
+        if (f != _trajectoryField) f,
+    ];
+    final trajectoryWithheld = withheld.any((w) => w['missingField'] == _trajectoryField);
     // The same entries FigureRepository prefetches, so a figure shown here is one the phone may already hold.
     final figures = [
       for (final f in _list('figures'))
@@ -99,7 +106,7 @@ class GuidanceScreen extends StatelessWidget {
                   body: 'The service returned no guidance for this assessment.',
                 ),
               for (final s in sections) ...[_SectionCard(s, citations), const SizedBox(height: 14)],
-              if (withheld.isNotEmpty || recordNext.isNotEmpty) ...[
+              if (withheld.isNotEmpty || nextBest.isNotEmpty) ...[
                 const SectionLabel('Not shown until more is recorded'),
                 SurfaceCard(
                   padding: const EdgeInsets.fromLTRB(18, 8, 18, 14),
@@ -139,6 +146,35 @@ class GuidanceScreen extends StatelessWidget {
                           ],
                         ),
                       ],
+                      if (trajectoryWithheld) ...[
+                        const SizedBox(height: 10),
+                        Row(
+                          key: const Key('trajectoryAtFollowUp'),
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(Icons.timeline_rounded, size: 20, color: t.tint),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Healing trajectory: worked out at the next follow-up assessment of this wound. It '
+                                'can\'t be entered by hand.',
+                                style: WoundText.footnote.copyWith(color: t.mutedLabel),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      AddDetailsAction(
+                        services: services,
+                        payload: payload,
+                        unlocks: {
+                          for (final w in withheld)
+                            if (w['missingField'] case final String f) f: (w['blockedCount'] as num?)?.toInt() ?? 0,
+                        },
+                        order: recordNext,
+                        offerFollowUp: trajectoryWithheld,
+                      ),
                     ],
                   ),
                 ),
@@ -237,6 +273,8 @@ class GuidanceScreen extends StatelessWidget {
   }
 
   /// "pedalPulses" → "Pedal pulses".
+  static const _trajectoryField = 'healingTrajectory';
+
   static String _fieldLabel(String field) {
     final words = field.replaceAllMapped(RegExp('([A-Z])'), (m) => ' ${m[1]!.toLowerCase()}').trim();
     return words.isEmpty ? 'More detail' : words[0].toUpperCase() + words.substring(1);

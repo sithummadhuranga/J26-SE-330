@@ -73,6 +73,16 @@ class FakeGateway implements SyncApi {
 
   bool reachable = true;
 
+  /// While true, pushed events get no advice until [addChange] adds it (as when the guidance service is slow).
+  bool holdAdvice = false;
+
+  /// When true, each advice carries its revision and withholds every clinical field the event left not recorded, with
+  /// those fields as nextBestAssessment, as the real service's gate does (one withheld recommendation per field).
+  bool withholdMissing = false;
+
+  /// With [withholdMissing]: also withhold the healing trajectory, as the real service does at a first visit.
+  bool withholdTrajectory = false;
+
   /// How many times the server stored each eventId. It must never go above 1.
   final Map<String, int> stored = {};
 
@@ -178,7 +188,7 @@ class FakeGateway implements SyncApi {
       storedEvents[id] = event;
       results.add(PushEventResult(id, 'ACCEPTED'));
       _change('PERSISTED', event);
-      if (autoRecommend) _change('RECOMMENDATION_READY', event);
+      if (autoRecommend && !holdAdvice) _change('RECOMMENDATION_READY', event);
     }
     if (fault == PushFault.dropResponseAfterAccept) throw TransportException('response lost');
     return PushResponse(200, results);
@@ -198,8 +208,21 @@ class FakeGateway implements SyncApi {
               {'heading': 'Fake', 'text': 'Fake advice [S1].', 'citationTags': ['S1']}
             ],
             if (recommendationFigures.isNotEmpty) 'figures': recommendationFigures,
+            if (withholdMissing) ...{
+              'revision': event['revision'],
+              'withheld': [
+                for (final f in _notRecorded(event)) {'missingField': f, 'blockedCount': 1},
+                if (withholdTrajectory) {'missingField': 'healingTrajectory', 'blockedCount': 3},
+              ],
+              'nextBestAssessment': [..._notRecorded(event), if (withholdTrajectory) 'healingTrajectory'],
+            },
           },
       });
+
+  static List<String> _notRecorded(Map<String, dynamic> event) => [
+        for (final MapEntry(:key, :value) in ((event['clinicalAssessment'] as Map?) ?? const {}).entries)
+          if (value == 'not_recorded') key as String,
+      ];
 
   /// Adds a change the way the orchestrator would, such as ADVICE_DEFERRED, SUPERSEDED or a late RECOMMENDATION_READY.
   void addChange(String type, String assessmentId, int revision) =>
