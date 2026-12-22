@@ -86,6 +86,14 @@ ABLATION_VARIANTS: dict[str, PipelineConfig] = {
     "full_ccm_v1": PipelineConfig(ccm_shift="fixed", ccm_stratified=False, ccm_l_variance=False),
     "full_ccm_unstratified": PipelineConfig(ccm_stratified=False, ccm_l_variance=False),
     "full_ccm_unconstrained": PipelineConfig(ccm_form="full"),
+    # Leave-one-out: the full pipeline minus one stage, to see what each stage costs or adds.
+    "full_no_stretch": PipelineConfig(stretch=False),
+    "full_no_msr": PipelineConfig(illumination="none"),
+    "full_no_ccm": PipelineConfig(use_ccm=False),
+    "full_no_specular": PipelineConfig(use_specular=False),
+    "full_no_clahe": PipelineConfig(use_clahe=False),
+    # Candidate default from the 2026-12-22 Fitzpatrick17k ablation: drops the two stages that cost AUROC.
+    "msr_ccm_specular": PipelineConfig(stretch=False, use_clahe=False),
 }
 
 
