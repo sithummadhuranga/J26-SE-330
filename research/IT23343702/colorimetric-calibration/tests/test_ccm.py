@@ -166,3 +166,31 @@ def test_l_variance_gain_is_limited_and_needs_skin():
     out = normalise_skin_L_variance(img, np.ones(img.shape[:2], bool), target_std=0.1)
     assert _lab(out)[0].std() >= 0.79 * _lab(img)[0].std()   # floor of the default gain range
     assert np.array_equal(normalise_skin_L_variance(img, np.zeros(img.shape[:2], bool)), img)
+
+
+def _varied_dark_skin(seed=3):
+    rng = np.random.default_rng(seed)
+    base = np.array([105, 70, 52], dtype=np.float64)  # FST V-VI-like brown
+    img = base + rng.normal(0, 10, (96, 96, 3)) * np.array([1.0, 0.8, 0.9])
+    return np.clip(img, 0, 255).astype(np.uint8)
+
+
+def test_diagonal_ccm_lift_does_not_depend_on_pixel_colour():
+    """The default CCM scales L* only: wound tissue of any colour gets the same relative lift as skin."""
+    M = estimate_adaptive_ccm(_varied_dark_skin(), FitzpatrickType.VI, k=6)
+    assert np.allclose(M, np.diag(np.diag(M)), atol=1e-12)  # no a*/b* -> L* leakage, no cross terms
+    assert M[0, 0] > 1.0 and M[1, 1] == 1.0 and M[2, 2] == 1.0
+    slough, necrosis = np.array([65.0, 5.0, 45.0]), np.array([20.0, 2.0, 2.0])
+    ratio = lambda lab: (lab @ M)[0] / lab[0]
+    assert ratio(slough) == pytest.approx(ratio(necrosis))
+
+
+def test_unconstrained_ccm_leaks_chroma_into_lightness():
+    """Documents why the full 3x3 is ablation-only: its L* row picks up a*/b* weights."""
+    M = estimate_adaptive_ccm(_varied_dark_skin(), FitzpatrickType.VI, k=6, form="full")
+    assert np.abs(M[1:, 0]).max() > 1e-3
+
+
+def test_unknown_ccm_form_raises():
+    with pytest.raises(ValueError):
+        estimate_adaptive_ccm(_dark_skin_patch(), FitzpatrickType.VI, k=4, form="nope")

@@ -210,3 +210,15 @@ def test_retinex_downscaled_blur_matches_exact_filter_at_equivalent_scale():
     diff = np.abs(rgb_to_lab(exact)[..., 0] - rgb_to_lab(fast)[..., 0])
     assert diff.mean() < 0.5 and np.percentile(diff, 99) < 3.0
     assert fast.shape == img.shape
+
+
+def test_process_raw_input_keeps_skin_a_star():
+    """FR12: the stretch must not add redness. A dull, low-contrast skin photo (where the old RGB-offset stretch
+    raised a* the most) keeps its mean a* within half a unit."""
+    rng = np.random.default_rng(5)
+    img = np.clip(np.array([150, 115, 95]) + rng.normal(0, 6, (80, 80, 3)), 0, 255).astype(np.uint8)
+    a_before = cv2.cvtColor(img, cv2.COLOR_RGB2LAB)[..., 1].astype(float).mean()
+    out = process_raw_input(img, denoise=False)
+    a_after = cv2.cvtColor(out, cv2.COLOR_RGB2LAB)[..., 1].astype(float).mean()
+    assert abs(a_after - a_before) < 0.5
+    assert out.std() > img.std()  # it did stretch

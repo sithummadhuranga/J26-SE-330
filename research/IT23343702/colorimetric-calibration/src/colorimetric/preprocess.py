@@ -53,17 +53,22 @@ def process_raw_input(
     out), because resizing or stretching would corrupt wound-area measurement. The
     resize for the model is done separately by `letterbox`, on the model side.
 
-    * The intensity stretch maps one (low_pct, high_pct) percentile range of the
-      whole image to [0, 255] with the SAME gain for all three channels, so it
-      never changes hue (a per-channel stretch would shift skin colour).
+    * The intensity stretch maps the (low_pct, high_pct) percentile range of L* to
+      the full L* range and leaves a*/b* exactly as they are (FR12). Until 2026-12 it
+      stretched R, G and B with one gain and one offset; subtracting the offset in
+      gamma-encoded RGB raises saturation, which added +4.2 to +4.5 a* to skin on
+      Fitzpatrick17k (200 images, both skin groups): false redness on every photo.
     * JPEG artefact reduction is a small edge-preserving bilateral filter
       (assumed interpretation of the tracker's "JPEG artefacts"; revisit in ablation).
     """
     _check_rgb(rgb)
     out = rgb
-    lo, hi = np.percentile(out, [low_pct, high_pct])
+    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
+    lo, hi = np.percentile(lab[..., 0], [low_pct, high_pct])
     if hi - lo > 1e-6:
-        out = np.clip((out.astype(np.float32) - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
+        lut = np.clip((np.arange(256, dtype=np.float64) - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
+        lab[..., 0] = lut[lab[..., 0]]
+        out = cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
     if denoise:
         out = cv2.bilateralFilter(out, d=5, sigmaColor=25, sigmaSpace=5)
     return out

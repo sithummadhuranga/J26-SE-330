@@ -146,6 +146,7 @@ def estimate_adaptive_ccm(
     l_ceiling: float | None = DEFAULT_L_CEILING,
     stratified: bool = True,
     v_min: float = SKIN_V_MIN,
+    form: str = "diagonal",
 ) -> np.ndarray | None:
     """Estimate a per-image 3x3 CCM for FST IV-VI images; None for FST I-III (no correction).
 
@@ -166,6 +167,15 @@ def estimate_adaptive_ccm(
         pushed past L*=95, i.e. wound/lesion detail lost on exactly the darkest skin.
         With `stratified` (SO3) only `CORRECTION_FRACTION[fitzpatrick_type]` of the gap is
         closed (IV half, V three quarters, VI all of it); False closes the whole gap.
+    `form` (relative shift only) chooses the matrix's shape:
+    "diagonal" (default): M = diag(g, 1, 1). g is the weighted least-squares gain over the
+        skin clusters, g = 1 + gap * sum(w L) / sum(w L^2), capped by the L* ceiling. Every
+        pixel's L* is scaled by the same g, so tissue lightness keeps its order and contrast
+        with skin, and a*/b* are untouched.
+    "full": the unconstrained 3x3 least squares used up to 2026-12. Without a constant term
+        the L* row also picks up a* and b* weights, so the lift depends on the pixel's colour
+        (on synthetic dark skin with a +10 L* skin lift: yellow slough +18, black necrosis +3).
+        Kept only as the ablation variant `full_ccm_unconstrained`.
     "fixed" (v1): add the full ColorChecker dark->light LAB offset (+27.8 L*, +2 a*,
         +3 b*) to every image. Kept for the ablation. On 8 ISIC images that took the
         CCM path after Step 1 + MSR it pushed L* to 85-93, flagged 51-89% of the frame
@@ -173,6 +183,8 @@ def estimate_adaptive_ccm(
     """
     if shift not in ("relative", "fixed"):
         raise ValueError(f"unknown shift {shift!r}")
+    if form not in ("diagonal", "full"):
+        raise ValueError(f"unknown form {form!r}")
     if correct is None:
         correct = fitzpatrick_type not in (FitzpatrickType.I, FitzpatrickType.II, FitzpatrickType.III)
     if not correct:
@@ -186,10 +198,16 @@ def estimate_adaptive_ccm(
         gap = max(0.0, REFERENCE_PRIORS["light_skin"]["lab"][0] - skin_L)
         if stratified:
             gap *= CORRECTION_FRACTION[fitzpatrick_type]
+        max_gain = np.inf
         if l_ceiling is not None and gap > 0:
             L_img = cv2.cvtColor(rgb_image, cv2.COLOR_RGB2LAB)[..., 0]
             p99 = float(np.percentile(L_img, 99)) * 100.0 / 255.0
             max_gain = max(1.0, l_ceiling / max(p99, 1e-6))
+        if form == "diagonal":
+            L = source_colors[:, 0]
+            g = 1.0 + gap * float(np.sum(counts * L)) / max(float(np.sum(counts * L * L)), 1e-9)
+            return np.diag([min(g, max_gain), 1.0, 1.0])
+        if np.isfinite(max_gain):
             gap = min(gap, (max_gain - 1.0) * skin_L)
         lab_shift = np.array([gap, 0.0, 0.0])
     target_colors = source_colors + lab_shift
