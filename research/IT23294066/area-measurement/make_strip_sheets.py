@@ -73,7 +73,7 @@ def build_strip_sheet():
     bar = _scale_bar(d, 15.0, 258.0, font)
     notes = ["PRINT AT 100% (actual size, NOT 'fit to page'), matte paper or matte sticker paper. Check: the bar is exactly 100 mm.",
              "Cut along the light grey lines. Each pair is one strip A (with the grey patch) and one strip B.",
-             "Use: one strip on each side of the wound, on intact skin, the near marker 5-10 mm from the wound edge. Single use."]
+             "Use: one strip at each end of the wound, in line with the limb, not round it. Intact skin, 5-10 mm away. Single use."]
     for i, t in enumerate(notes):
         d.text((px(12), px(272 + 6 * i)), t, fill=(0, 0, 0), font=font)
     return img, {"strips": strips, "bar": bar}
