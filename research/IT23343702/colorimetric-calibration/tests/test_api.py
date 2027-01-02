@@ -76,3 +76,15 @@ def test_bad_arguments_raise():
         CalibrationPipeline(normalise_mode="nope")
     with pytest.raises(ValueError):
         CalibrationPipeline(enabled_stages={"not a stage"})
+
+
+def test_recommended_stages_match_the_ablation_variant():
+    from dataclasses import fields
+
+    from colorimetric import RECOMMENDED_STAGES
+    from colorimetric.api import config_from_stages
+    from colorimetric.pipeline import ABLATION_VARIANTS
+
+    got, want = config_from_stages(RECOMMENDED_STAGES), ABLATION_VARIANTS["msr_ccm_specular"]
+    assert {f.name: getattr(got, f.name) for f in fields(got)} == {f.name: getattr(want, f.name) for f in fields(want)}
+    assert not got.stretch and not got.use_clahe and got.use_ccm and got.use_specular

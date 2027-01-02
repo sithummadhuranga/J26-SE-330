@@ -55,6 +55,7 @@ class PipelineConfig:
     ccm_shift: str = "relative"        # "relative" (v2) | "fixed" (v1 ColorChecker offset), see ccm.py
     ccm_stratified: bool = True        # close a per-FST fraction of the gap (SO3)
     ccm_l_variance: bool = True        # step 4b: normalise skin L* std dev after the CCM
+    ccm_form: str = "diagonal"         # "diagonal" L* gain only | "full" unconstrained 3x3 (ablation), see ccm.py
     seed: int = 0                      # k-means seeding, for repeatable output
 
 
@@ -84,6 +85,15 @@ ABLATION_VARIANTS: dict[str, PipelineConfig] = {
     "full_model_gate": PipelineConfig(gate="model"),
     "full_ccm_v1": PipelineConfig(ccm_shift="fixed", ccm_stratified=False, ccm_l_variance=False),
     "full_ccm_unstratified": PipelineConfig(ccm_stratified=False, ccm_l_variance=False),
+    "full_ccm_unconstrained": PipelineConfig(ccm_form="full"),
+    # Leave-one-out: the full pipeline minus one stage, to see what each stage costs or adds.
+    "full_no_stretch": PipelineConfig(stretch=False),
+    "full_no_msr": PipelineConfig(illumination="none"),
+    "full_no_ccm": PipelineConfig(use_ccm=False),
+    "full_no_specular": PipelineConfig(use_specular=False),
+    "full_no_clahe": PipelineConfig(use_clahe=False),
+    # Candidate default from the 2026-12-22 Fitzpatrick17k ablation: drops the two stages that cost AUROC.
+    "msr_ccm_specular": PipelineConfig(stretch=False, use_clahe=False),
 }
 
 
@@ -177,7 +187,8 @@ def process_image(
             try:
                 M = timed("4_ccm_fit", estimate_adaptive_ccm, img, ita.fitzpatrick_type,
                           wound_bbox=wound_bbox, k=cfg.ccm_k, correct=True,
-                          shift=cfg.ccm_shift, stratified=cfg.ccm_stratified, v_min=cfg.skin_v_min)
+                          shift=cfg.ccm_shift, stratified=cfg.ccm_stratified, v_min=cfg.skin_v_min,
+                          form=cfg.ccm_form)
                 skin = skin_mask_hsv(img, wound_bbox=wound_bbox, v_min=cfg.skin_v_min) if cfg.ccm_l_variance else None
                 img = timed("4_ccm_apply", apply_adaptive_ccm, img, M)
                 if skin is not None:

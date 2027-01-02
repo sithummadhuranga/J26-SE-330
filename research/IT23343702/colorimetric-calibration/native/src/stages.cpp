@@ -1,3 +1,4 @@
+#include <limits>
 #include "stages.hpp"
 
 #include <opencv2/imgproc.hpp>
@@ -146,16 +147,22 @@ cv::Mat rgbToLab8(const cv::Mat& rgb) {
 
 cv::Mat processRawInput(const cv::Mat& rgb, double lowPct, double highPct, bool denoise) {
   checkRgb(rgb);
+  // Stretch L* only (8-bit Lab, like preprocess.py), so a*/b* are unchanged (FR12).
   cv::Mat out = rgb;
-  auto hist = histogram(rgb);
-  int64_t n = int64_t(rgb.total()) * 3;
+  cv::Mat lab8 = rgbToLab8(rgb);
+  auto hist = histogram(lab8, 0);
+  int64_t n = int64_t(lab8.total());
   auto id = [](int v) { return double(v); };
   double lo = histPercentile(hist, n, lowPct, id), hi = histPercentile(hist, n, highPct, id);
   if (hi - lo > 1e-6) {
     uchar lut[256];
     double gain = 255.0 / (hi - lo);
     for (int v = 0; v < 256; ++v) lut[v] = uchar(std::clamp((double(v) - lo) * gain, 0.0, 255.0));  // truncates
-    out = lutU8(rgb, lut);
+    for (int y = 0; y < lab8.rows; ++y) {
+      auto* p = lab8.ptr<cv::Vec3b>(y);
+      for (int x = 0; x < lab8.cols; ++x) p[x][0] = lut[p[x][0]];
+    }
+    cv::cvtColor(lab8, out, cv::COLOR_Lab2RGB);
   }
   if (denoise) {
     cv::Mat f;
@@ -352,12 +359,23 @@ std::optional<cv::Mat> estimateAdaptiveCcm(const cv::Mat& rgb, int fst, const cv
     skinL /= total;
     double gap = std::max(0.0, light[0] - skinL);
     if (opt.stratified) gap *= kFraction[fst];
+    double maxGain = std::numeric_limits<double>::infinity();
     if (gap > 0) {
       double p99 = percentileL8(lab8, 99.0) * 100.0 / 255.0;
-      double maxGain = std::max(1.0, kLCeiling / std::max(p99, 1e-6));
-      gap = std::min(gap, (maxGain - 1.0) * skinL);
+      maxGain = std::max(1.0, kLCeiling / std::max(p99, 1e-6));
     }
-    shift = {gap, 0, 0};
+    // L*-only gain (ccm.py form="diagonal"): weighted least squares over the clusters, so the lift
+    // cannot depend on a pixel's a*/b* and a*/b* stay exactly as they were.
+    double sumWL = 0, sumWL2 = 0;
+    for (int i = 0; i < opt.k; ++i) {
+      double L = src.at<double>(i, 0);
+      sumWL += counts[i] * L;
+      sumWL2 += counts[i] * L * L;
+    }
+    double g = std::min(1.0 + gap * sumWL / std::max(sumWL2, 1e-9), maxGain);
+    cv::Mat D = cv::Mat::eye(3, 3, CV_64F);
+    D.at<double>(0, 0) = g;
+    return D;
   }
   cv::Mat delta = cv::Mat::zeros(opt.k, 3, CV_64F);
   for (int i = 0; i < opt.k; ++i)

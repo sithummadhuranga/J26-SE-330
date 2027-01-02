@@ -41,6 +41,14 @@ class PipelineStage(str, Enum):
 
 ALL_STAGES: frozenset[PipelineStage] = frozenset(PipelineStage)
 
+# Recommended stages (pipeline.ABLATION_VARIANTS["msr_ccm_specular"]): every stage except the intensity stretch (1) and
+# CLAHE (6). Chosen on the dev half of Fitzpatrick17k by a rule fixed beforehand (highest FST IV-VI AUROC with FST I-III
+# AUROC no more than 0.01 below raw) and confirmed on the held-out half, light-only training, inflammatory task:
+# I-III 0.792 -> 0.808, IV-VI 0.745 -> 0.759, skin a* change < 0.1. CLAHE closed the AUROC gap only by lowering I-III
+# AUROC (levelling down). Not validated on wounds. ALL_STAGES stays the API default (proposal Table 3 contract).
+# In C: enabled_stages = CC_STAGE_ALL & ~(CC_STAGE_INPUT | CC_STAGE_CONTRAST).
+RECOMMENDED_STAGES: frozenset[PipelineStage] = ALL_STAGES - {PipelineStage.INPUT_NORMALISATION, PipelineStage.CONTRAST}
+
 
 def config_from_stages(enabled: set[PipelineStage] | frozenset[PipelineStage], base: PipelineConfig | None = None) -> PipelineConfig:
     """PipelineConfig with stages 1-6 switched by `enabled`; other settings come from `base`.
