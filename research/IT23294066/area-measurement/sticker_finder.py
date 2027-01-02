@@ -77,19 +77,22 @@ def _order_clockwise(q):
     return np.roll(q, -start, axis=0)
 
 
-def _refine(gray_full, q):
+def _refine(gray_full, q, dark_factor=0.5):
     """Fit a line to each edge of the frame's outer outline on the full-size photo and intersect them."""
     x0, y0 = np.floor(q.min(axis=0) - 0.15 * np.ptp(q, axis=0).max()).astype(int)
     x1, y1 = np.ceil(q.max(axis=0) + 0.15 * np.ptp(q, axis=0).max()).astype(int)
     x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, gray_full.shape[1]), min(y1, gray_full.shape[0])
     roi = gray_full[y0:y1, x0:x1]
-    dark = _dark_mask(roi)
+    dark = _dark_mask(roi, dark_factor)
     cs, hier = cv2.findContours(dark, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
     if hier is None:
         return q
     best, best_area = None, 0
+    # The frame is the biggest hollow outline of about the first estimate's size. A card or skin around the white margin can
+    # count as dark too and make a much bigger hollow outline; fitting the edges to that one left the corners unrefined.
+    largest = 1.3 * cv2.contourArea(np.asarray(q, np.float32) - np.asarray([x0, y0], np.float32))
     for i, c in enumerate(cs):
-        if hier[0][i][3] == -1 and hier[0][i][2] != -1 and cv2.contourArea(c) > best_area:
+        if hier[0][i][3] == -1 and hier[0][i][2] != -1 and best_area < cv2.contourArea(c) <= largest:
             best, best_area = c, cv2.contourArea(c)
     if best is None:
         return q
@@ -295,7 +298,7 @@ def _hole_share_ok(cs, hier, i):
     return outer > 0 and HOLE_SHARE[0] <= best / outer <= HOLE_SHARE[1]
 
 
-def _scan(rgb, side_mm, max_dim, min_orient, min_frame, lenient=False):
+def _scan(rgb, side_mm, max_dim, min_orient, min_frame, lenient=False, dark_factor=0.5):
     """Everything find_stickers does, plus a note for every frame-like shape that was turned down: (area, code, oc, fc).
     lenient=True looks for frames that are only a little darker than their surroundings (glare lifts the blacks); it is used only
     to explain a failure, and a shape found that way is never accepted as a sticker."""
@@ -303,7 +306,7 @@ def _scan(rgb, side_mm, max_dim, min_orient, min_frame, lenient=False):
     s = min(1.0, max_dim / max(h, w))
     gray_full = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     small = cv2.resize(gray_full, None, fx=s, fy=s, interpolation=cv2.INTER_AREA) if s < 1 else gray_full
-    dark = _dark_mask(cv2.GaussianBlur(small, (3, 3), 0), *((0.8, 215) if lenient else (0.5, 140)))
+    dark = _dark_mask(cv2.GaussianBlur(small, (3, 3), 0), *((0.8, 215) if lenient else (dark_factor, 140)))
     cs, hier = cv2.findContours(dark, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
     out, notes = [], []
     min_side = 0.04 * max(small.shape)
@@ -318,7 +321,7 @@ def _scan(rgb, side_mm, max_dim, min_orient, min_frame, lenient=False):
         if q is None:
             continue
         q = _order_clockwise(q / s)
-        q = _order_clockwise(_refine(gray_full, q))
+        q = _order_clockwise(_refine(gray_full, q, dark_factor))
         blur = cv2.GaussianBlur(gray_full, (0, 0), max(0.5, 0.6 * np.linalg.norm(q[0] - q[1]) / 100))
         oc, fc, k, canon = _orient(blur, q)
         if fc < MIN_FRAME_SIGNAL:
@@ -347,9 +350,9 @@ def _scan(rgb, side_mm, max_dim, min_orient, min_frame, lenient=False):
     return sorted(out, key=lambda t: -t.px_per_mm), notes, small, dark, min_side
 
 
-def find_stickers(rgb, side_mm=SIDE_MM, max_dim=1600, min_orient=0.5, min_frame=0.5):
+def find_stickers(rgb, side_mm=SIDE_MM, max_dim=1600, min_orient=0.5, min_frame=0.5, dark_factor=0.5):
     """All stickers found in an RGB photo (uint8), largest first. Empty list when none is found."""
-    return _scan(rgb, side_mm, max_dim, min_orient, min_frame)[0]
+    return _scan(rgb, side_mm, max_dim, min_orient, min_frame, dark_factor=dark_factor)[0]
 
 
 def diagnose_stickers(rgb, side_mm=SIDE_MM, max_dim=1600, min_orient=0.5, min_frame=0.5):

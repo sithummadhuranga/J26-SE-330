@@ -24,6 +24,11 @@ import strip_finder as SF  # noqa: E402
 
 CONDITIONS = ("flat", "tilted", "pipe_large", "pipe_small")
 SUFFIXES = {".jpg", ".jpeg", ".png", ".heic"}
+# The revised pipeline (--revised), chosen on the extra steep photos after the planned one failed on the first real photos
+# (experiments/2026-12-20_printed_cards.md, Afterwards). The printed black is a dark grey (60-80 of 255), so "darker than half
+# of its surroundings" lost the frames; the printed red is pale, so the saturation limit lost the disc.
+REVISED_DARK_FACTOR = 0.7
+DISC_REDNESS = 0.12          # linear R - (G+B)/2: printed disc 0.2-0.34 in the steep photos, card colour 0.02
 
 
 def read_rgb(path):
@@ -55,19 +60,45 @@ def red_disc(rgb):
     return best if best is not None and cv2.contourArea(best) >= 2000 else None
 
 
-def measure(rgb, areas):
-    """dict(status, arrangement, nominal, true, measured, error_pct, clipped). status is ok, or what was not found."""
+def disc_beside(rgb, reference_corners):
+    """The revised disc rule: of the round red shapes, the one nearest the reference (the card carries both, side by side);
+    a red patch of the background is ragged or far away. Returns its outline, or None."""
+    lin = ARP._linear(rgb)
+    red = ((lin[..., 0] - 0.5 * (lin[..., 1] + lin[..., 2])) > DISC_REDNESS).astype(np.uint8)
+    cs, _ = cv2.findContours(cv2.morphologyEx(red, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    round_ones = []
+    for c in cs:
+        area = cv2.contourArea(c)
+        if area < 2000 or len(c) < 5 or area < 0.95 * cv2.contourArea(cv2.convexHull(c)):
+            continue
+        (_, _), (w, h), _ = cv2.fitEllipse(c)
+        if 0.93 < area / (np.pi * w * h / 4) < 1.07:          # a disc seen at an angle, or round a pipe, stays near an ellipse
+            round_ones.append(c)
+    at = reference_corners.mean(axis=0)
+    return min(round_ones, key=lambda c: np.linalg.norm(c.reshape(-1, 2).mean(axis=0) - at), default=None)
+
+
+def measure(rgb, areas, revised=False):
+    """dict(status, arrangement, nominal, true, measured, error_pct, clipped). status is ok, or what was not found.
+    revised=False is the pipeline fixed before the photos; revised=True finds the reference first, with the darker-grey
+    threshold, and takes the round red shape nearest to it."""
     out = dict(status="ok", arrangement=None, nominal=None, true=None, measured=None, error_pct=None, clipped=None)
-    disc = red_disc(rgb)
+    factor = REVISED_DARK_FACTOR if revised else 0.5
+    stickers = STK.find_stickers(rgb, dark_factor=factor)
+    strips = [] if stickers else SF.pair_strips(SF.find_markers(rgb, dark_factor=factor))
+    if revised:
+        if not stickers and len(strips) != 2:
+            return out | dict(status=f"{len(strips)} of 2 strips, no sticker")
+        disc = disc_beside(rgb, np.concatenate([x.corners for x in (stickers[:1] or strips)]))
+    else:
+        disc = red_disc(rgb)
     if disc is None:
         return out | dict(status="no red disc")
     alpha, centre = ARP.shape_alpha(rgb, disc, clip=False), disc.reshape(-1, 2).mean(axis=0)
-    stickers = STK.find_stickers(rgb)
     if stickers:
         near = min(stickers, key=lambda s: np.linalg.norm(s.corners.mean(axis=0) - centre))
         out["arrangement"], measured, corners = "sticker", STK.area_mm2(alpha, near), near.corners
     else:
-        strips = SF.pair_strips(SF.find_markers(rgb))
         if len(strips) != 2:
             return out | dict(status=f"{len(strips)} of 2 strips, no sticker")
         fit = SF.fit_strips(strips)
@@ -88,6 +119,7 @@ def main(argv=None):
     ap.add_argument("--photos", required=True)
     ap.add_argument("--areas", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--revised", action="store_true", help="the pipeline revised after the planned one failed (see the plan)")
     a = ap.parse_args(argv)
     areas, rows = json.loads(Path(a.areas).read_text()), []
     for cond in CONDITIONS:
@@ -95,7 +127,7 @@ def main(argv=None):
             rgb = read_rgb(p)
             rows.append(dict(condition=cond, photo=str(p.relative_to(Path(a.photos) / cond)), phone=phone_of(p), width=rgb.shape[1],
                              height=rgb.shape[0])
-                        | measure(rgb, areas))
+                        | measure(rgb, areas, a.revised))
             r = rows[-1]
             print(f"{cond:10s} {r['photo']:30s} {r['status'] if r['status'] != 'ok' else f'''{r['arrangement']:14s} {r['nominal']:5.0f} mm2  {r['error_pct']:+6.2f}%'''}", flush=True)
     if not rows:

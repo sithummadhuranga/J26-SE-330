@@ -107,15 +107,15 @@ def strip_local_corners():
     return c - c.mean(axis=0)
 
 
-def _dark_mask(gray):
-    """Dark pixels: darker than half the mean of a window about one marker wide, and below 140. sticker_finder uses a window
+def _dark_mask(gray, factor=0.5):
+    """Dark pixels: darker than `factor` (half) of the mean of a window about one marker wide, and below 140. sticker_finder uses a window
     an eighth of the picture wide; on dark skin that mean is pulled down by the skin, so only the core of a thin 12 mm
     frame counted as dark, its white inside looked too large and the marker was rejected (rendered test: 2 of 4 found at
     skin grey 60). With a window about one marker wide the level is set by the strip's own white margin and inside, which
     is the same on every skin."""
     k = max(15, int(LOCAL_WINDOW_SHARE * max(gray.shape)) | 1)
     local = cv2.blur(gray.astype(np.float32), (k, k))
-    dark = (gray.astype(np.float32) < 0.5 * local) & (gray < 140)
+    dark = (gray.astype(np.float32) < factor * local) & (gray < 140)
     return cv2.morphologyEx(dark.astype(np.uint8) * 255, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
 
 
@@ -129,13 +129,13 @@ def _hole_share_ok(cs, hier, i):
     return outer > 0 and HOLE_SHARE[0] <= best / outer <= HOLE_SHARE[1]
 
 
-def find_markers(rgb, max_dim=2400):
+def find_markers(rgb, max_dim=2400, dark_factor=0.5):
     """Every strip marker in an RGB photo (uint8), refined to sub-pixel corners on the full-size photo."""
     h, w = rgb.shape[:2]
     s = min(1.0, max_dim / max(h, w))
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     small = cv2.resize(gray, None, fx=s, fy=s, interpolation=cv2.INTER_AREA) if s < 1 else gray
-    dark = _dark_mask(cv2.GaussianBlur(small, (3, 3), 0))
+    dark = _dark_mask(cv2.GaussianBlur(small, (3, 3), 0), dark_factor)
     cs, hier = cv2.findContours(dark, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
     if hier is None:
         return []
@@ -150,7 +150,7 @@ def find_markers(rgb, max_dim=2400):
         if q is None:
             continue
         q = STK._order_clockwise(q / s)
-        out.append(Marker(_clockwise(STK._refine(gray, q))))
+        out.append(Marker(_clockwise(STK._refine(gray, q, dark_factor))))
     return out
 
 

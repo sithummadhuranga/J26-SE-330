@@ -13,14 +13,21 @@ import reference_layouts as RL
 from area_simulation import lin_srgb, srgb_lin
 
 
-def photo_of(name, area, diameter=None, tilt=0.0, direction=0.0, noise=2.0):
+def photo_of(name, area, diameter=None, tilt=0.0, direction=0.0, noise=2.0, black=None, patch=False):
     """A simulated phone photo of the card exactly as it is printed, and its true red area."""
     img, true = TC.build_card(name, area)
+    if black is not None:                                          # a printer whose black comes out grey
+        a = np.array(img)
+        a[a.sum(axis=2) < 60] = black
+        img = TC.Image.fromarray(a)
     lin = srgb_lin(np.array(img).astype(np.float32) / 255).astype(np.float32)
     lin = cv2.GaussianBlur(cv2.resize(lin, None, fx=20 / TC.PX_PER_MM, fy=20 / TC.PX_PER_MM, interpolation=cv2.INTER_AREA), (0, 0), 1)
     ph = cv2.GaussianBlur(CS.photograph(lin, lin.shape[1] / (img.width / TC.PX_PER_MM), diameter, tilt, direction) * 0.8, (0, 0), 1)
     rgb = lin_srgb(np.clip(ph, 0, 1)) * 255 + np.random.default_rng(0).normal(0, noise, ph.shape)
-    return np.clip(rgb, 0, 255).astype(np.uint8), true
+    out = np.clip(rgb, 0, 255).astype(np.uint8)
+    if patch:                                                      # a bigger red thing in the background, like a tablecloth
+        cv2.fillPoly(out, [np.array([[100, 100], [900, 150], [700, 400], [600, 250], [200, 700]])], (150, 30, 35))
+    return out, true
 
 
 class CurveTest(unittest.TestCase):
@@ -81,6 +88,26 @@ class CardTest(unittest.TestCase):
 
     def test_a_photo_without_a_card_says_so(self):
         self.assertEqual(MC.measure(np.full((600, 800, 3), 120, np.uint8), {})["status"], "no red disc")
+
+
+class RevisedTest(unittest.TestCase):
+    """What real photos showed: a grey print and red things around the card."""
+
+    def test_a_grey_printed_black_is_lost_by_the_planned_rule_and_found_by_the_revised_one(self):
+        for name in TC.TESTED:
+            rgb, true = photo_of(name, 400.0, black=(78, 78, 78))
+            areas = {f"{name}_400": true}
+            if name == "sticker":                      # its wide window loses the frame; the strips' narrow window keeps it here
+                self.assertNotEqual(MC.measure(rgb, areas)["status"], "ok", name)
+            r = MC.measure(rgb, areas, revised=True)
+            self.assertEqual((r["status"], r["arrangement"], r["nominal"]), ("ok", name, 400.0))
+            self.assertLess(abs(r["error_pct"]), 1.0, name)
+
+    def test_the_disc_beside_the_reference_is_taken_not_a_larger_red_patch_elsewhere(self):
+        rgb, true = photo_of("sticker", 400.0, patch=True)
+        self.assertGreater(abs(MC.measure(rgb, {f"sticker_{a:.0f}": a for a in CS.AREAS})["error_pct"]), 5.0)
+        r = MC.measure(rgb, {"sticker_400": true}, revised=True)
+        self.assertLess(abs(r["error_pct"]), 0.5)
 
 
 class AnalysisTest(unittest.TestCase):
