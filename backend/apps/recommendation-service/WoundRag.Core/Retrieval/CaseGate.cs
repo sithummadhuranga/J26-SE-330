@@ -8,8 +8,12 @@ namespace WoundRag.Core.Retrieval;
 public static class CaseGate
 {
     public static GateResult Evaluate(IReadOnlyList<QuerySearch> searches, IReadOnlySet<string> observed, string? trajectoryReason) =>
-        Gate.Evaluate([.. searches.SelectMany(s => s.Hits).DistinctBy(h => h.ChunkId).Select(h => new Candidate(h.ChunkId, h.Required))],
-            observed, trajectoryReason);
+        Evaluate(searches, observed, new Dictionary<string, string>(), trajectoryReason);
+
+    public static GateResult Evaluate(IReadOnlyList<QuerySearch> searches, IReadOnlySet<string> observed, IReadOnlyDictionary<string, string> values,
+        string? trajectoryReason) =>
+        Gate.Evaluate([.. searches.SelectMany(s => s.Hits).DistinctBy(h => h.ChunkId).Select(h => new Candidate(h.ChunkId, h.Required, h.Allowed))],
+            observed, values, trajectoryReason);
 
     public static IReadOnlyList<string> Admissible(QuerySearch search, GateResult gate)
     {

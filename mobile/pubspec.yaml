@@ -57,3 +57,15 @@ flutter:
           weight: 700
         - asset: assets/fonts/inter/Inter-ExtraBold.ttf
           weight: 800
+    # Titles and large numbers (blue glass design). SIL OFL 1.1, licence beside the files.
+    - family: Outfit
+      fonts:
+        - asset: assets/fonts/outfit/Outfit-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/outfit/Outfit-Bold.ttf
+          weight: 700
+    # IDs (WA-…, p-…). SIL OFL 1.1, licence beside the file.
+    - family: JetBrains Mono
+      fonts:
+        - asset: assets/fonts/jetbrains_mono/JetBrainsMono-Medium.ttf
+          weight: 500

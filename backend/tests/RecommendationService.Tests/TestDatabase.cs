@@ -32,7 +32,7 @@ public static class TestDatabase
 {
     public const string MissingReason = "ConnectionStrings__Rag not set (environment or .env); needs the local database";
 
-    public const string CorpusVersion = "iwgdf-2023.r2";
+    public const string CorpusVersion = "iwgdf-2023.r3";
 
     public static string? RagConnectionString() => Setting("ConnectionStrings__Rag");
 

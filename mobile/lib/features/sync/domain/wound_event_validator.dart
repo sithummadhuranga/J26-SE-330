@@ -6,6 +6,27 @@ class WoundEventValidator {
   static const triState = {'present', 'absent', 'not_recorded'};
   static const fitzpatrickClasses = {'I', 'II', 'III', 'IV', 'V', 'VI'};
 
+  /// Each clinical key's allowed words, as wound-event.schema.json lists them (1.1 is a DRAFT, Member 3).
+  static const clinicalWords = <String, Set<String>>{
+    'pedalPulses': triState,
+    'protectiveSensation': triState,
+    'ulcerLocation': {
+      'plantar_hallux', 'plantar_lesser_toes', 'plantar_first_metatarsal_head', 'plantar_lesser_metatarsal_heads',
+      'plantar_forefoot_other', 'plantar_midfoot', 'plantar_hindfoot', 'apex_hallux', 'apex_lesser_toes', 'dorsal',
+      'medial', 'lateral', 'interdigital', 'plantar_forefoot', 'non_plantar', 'not_recorded',
+    },
+    'probeToBone': triState,
+    'infectionGrade': {'uninfected', 'mild', 'moderate', 'severe', 'not_recorded'},
+    'toeDeformity': {'flexible', 'rigid', 'none', 'not_recorded'},
+    'previousPlantarUlcer': {'yes', 'no', 'not_recorded'},
+  };
+
+  /// The clinical keys each schema version requires, exactly.
+  static const clinicalKeys = <String, Set<String>>{
+    '1.0': {'pedalPulses', 'protectiveSensation'},
+    '1.1': {'pedalPulses', 'protectiveSensation', 'ulcerLocation', 'probeToBone', 'infectionGrade', 'toeDeformity', 'previousPlantarUlcer'},
+  };
+
   static final _uuidv7 = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
   static final _patientRef = RegExp(r'^p-[0-9a-f]{6,32}$');
 
@@ -22,7 +43,8 @@ class WoundEventValidator {
     }
 
     _exactKeys(event, _topLevel, '', errors);
-    check(event['schemaVersion'] == '1.0', 'schemaVersion must be "1.0"');
+    final version = event['schemaVersion'];
+    check(clinicalKeys.containsKey(version), 'schemaVersion must be "1.0" or "1.1"');
     for (final id in ['eventId', 'assessmentId', 'woundId']) {
       check(event[id] is String && _uuidv7.hasMatch(event[id] as String), '$id must be a lower-case UUIDv7');
     }
@@ -38,12 +60,15 @@ class WoundEventValidator {
 
     errors.addAll(validateAnalytics(event['analytics']));
 
-    // The three-way answers are strict (§3, §5). A missing key is an error, not a quiet "not_recorded".
+    // The answers are strict (§3, §5). A missing key is an error, not a quiet "not_recorded".
     final clinical = event['clinicalAssessment'];
     if (clinical is Map<String, dynamic>) {
-      _exactKeys(clinical, {'pedalPulses', 'protectiveSensation'}, 'clinicalAssessment.', errors);
-      for (final field in ['pedalPulses', 'protectiveSensation']) {
-        check(triState.contains(clinical[field]), 'clinicalAssessment.$field must be present, absent or not_recorded');
+      final keys = clinicalKeys[version] ?? clinicalKeys['1.0']!;
+      _exactKeys(clinical, keys, 'clinicalAssessment.', errors);
+      for (final field in keys.where(clinical.containsKey)) {
+        final words = clinicalWords[field]!;
+        check(words.contains(clinical[field]),
+            words == triState ? 'clinicalAssessment.$field must be present, absent or not_recorded' : 'clinicalAssessment.$field must be one of ${words.join(', ')}');
       }
     } else {
       errors.add('clinicalAssessment is required');

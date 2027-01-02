@@ -1,5 +1,6 @@
-// A case's six clinical fields, exactly as received. A missing or blank value is refused here, so nothing downstream
-// can mistake it for not_recorded (safety invariant 1); only the literal not_recorded means "not assessed".
+// A case's clinical fields, exactly as received: contract 1.0's six, and 1.1's two optional ones, whose absent key
+// the reader passes as not_recorded. A blank value is refused here, so nothing downstream can mistake it for
+// not_recorded (safety invariant 1); only the literal not_recorded means "not assessed".
 
 using WoundRag.Core.Gating;
 
@@ -10,7 +11,8 @@ public sealed class ClinicalAssessment
     private readonly Dictionary<string, string> _values;
 
     public ClinicalAssessment(string ulcerLocation, string protectiveSensation, string pedalPulses, string probeToBone,
-        string infectionGrade, IReadOnlyList<string>? woundBedLabels)
+        string infectionGrade, IReadOnlyList<string>? woundBedLabels, string toeDeformity = GateFields.NotRecorded,
+        string previousPlantarUlcer = GateFields.NotRecorded)
     {
         _values = new(StringComparer.Ordinal)
         {
@@ -19,6 +21,8 @@ public sealed class ClinicalAssessment
             [GateFields.PedalPulses] = Required(pedalPulses, GateFields.PedalPulses),
             [GateFields.ProbeToBone] = Required(probeToBone, GateFields.ProbeToBone),
             [GateFields.InfectionGrade] = Required(infectionGrade, GateFields.InfectionGrade),
+            [GateFields.ToeDeformity] = Required(toeDeformity, GateFields.ToeDeformity),
+            [GateFields.PreviousPlantarUlcer] = Required(previousPlantarUlcer, GateFields.PreviousPlantarUlcer),
         };
         WoundBedLabels = woundBedLabels;
     }

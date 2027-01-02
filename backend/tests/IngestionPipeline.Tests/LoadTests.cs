@@ -32,7 +32,7 @@ public class LoadTests(LoadFixture fixture) : IClassFixture<LoadFixture>
         Assert.Equal(626, set.Chunks.Count);
         Assert.Equal(611, set.Chunks.Count(c => c.Embedding is not null));
         Assert.All(set.Chunks, c => Assert.Equal(c.ChunkType == "TABLE", c.Embedding is null));
-        Assert.Equal(59, set.Queries.Count);
+        Assert.Equal(92, set.Queries.Count);   // r3: the precise ulcer sites in T1 (decision 89)
         Assert.Equal(2, set.Thresholds.Count);
         Assert.Equal(5, set.Canaries.Count);
         Assert.Equal((16, 5), (set.Figures.Count, set.FigureLinks.Count));
@@ -43,7 +43,7 @@ public class LoadTests(LoadFixture fixture) : IClassFixture<LoadFixture>
     public void The_manifest_columns_follow_the_decisions()
     {
         var v = fixture.Get().Version;
-        Assert.Equal(("iwgdf-2023.r2", "qwen3.7-text-embedding", 256, 20), (v.CorpusVersion, v.EmbeddingModel, v.EmbeddingDimensions, v.RetrievalK));
+        Assert.Equal(("iwgdf-2023.r3", "qwen3.7-text-embedding", 256, 20), (v.CorpusVersion, v.EmbeddingModel, v.EmbeddingDimensions, v.RetrievalK));
         Assert.Equal(("table-v1", false, false), (v.TableSerializer, v.RetrieveProse, v.RetrieveRationale));
     }
 
@@ -54,6 +54,25 @@ public class LoadTests(LoadFixture fixture) : IClassFixture<LoadFixture>
         Assert.All(chunks, c => Assert.Empty(c.ReqPrerequisites.Intersect(c.MentionedFields)));
         Assert.Equal(55, chunks.Count(c => c.ReqPrerequisites.Length > 0));
         Assert.All(chunks.Where(c => c.ChunkType != "RECOMMENDATION"), c => Assert.Empty(c.ReqPrerequisites));
+    }
+
+    [LoadFact]
+    public void Value_rules_land_on_the_confirmed_recommendations_as_precise_values()
+    {
+        var chunks = fixture.Get().Chunks.ToDictionary(c => c.ChunkId);
+        Dictionary<string, string[]> Rules(string id) => System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string[]>>(chunks[id].ReqValuesJson)!;
+
+        Assert.Equal(19, chunks.Values.Count(c => c.ReqValuesJson != "{}"));   // OFF-R01a..R09 (15) and PRE-R08a/c, R10a/b
+        Assert.Equal(["plantar_hindfoot"], Rules("OFF-R08")["ulcerLocation"]);
+        Assert.Equal(["absent"], Rules("OFF-R08")["protectiveSensation"]);
+        Assert.Equal(["apex_hallux", "plantar_hallux"], Rules("OFF-R05c")["ulcerLocation"]);
+        Assert.Equal(["stalled"], Rules("OFF-R05c")["healingTrajectory"]);
+        Assert.Equal(["flexible"], Rules("OFF-R06")["toeDeformity"]);
+        Assert.Equal(["no"], Rules("PRE-R08a")["previousPlantarUlcer"]);
+        Assert.Equal(["previousPlantarUlcer"], chunks["PRE-R08a"].ReqPrerequisites);
+        Assert.Equal(6, Rules("OFF-R09")["ulcerLocation"].Length);   // non_plantar, expanded
+        Assert.All(chunks.Values, c => Assert.All(Rules(c.ChunkId).Keys, k => Assert.Contains(k, c.ReqPrerequisites)));
+        Assert.Equal("{}", chunks["INF-R22"].ReqValuesJson);   // presence-only on purpose (decision 90)
     }
 
     [LoadFact]
@@ -121,7 +140,7 @@ public class LoadTests(LoadFixture fixture) : IClassFixture<LoadFixture>
         var report = await CorpusWriter.WriteAsync(conn, tx, set, replace: true);
         var counts = report.Counts.ToDictionary(c => c.Table, c => c.Rows);
         Assert.Equal(626, counts["guideline_chunks"]);
-        Assert.Equal(59, counts["query_vectors"]);
+        Assert.Equal(92, counts["query_vectors"]);
         Assert.Equal((5L, 16L, 5L, 18L, 2L), (counts["embedding_canaries"], counts["figures"], counts["figure_links"], counts["verified_tables"], counts["derivation_thresholds"]));
         Assert.Equal(1, counts["corpus_versions"]);
 

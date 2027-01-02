@@ -18,7 +18,8 @@ public sealed record RecommendationChunk(
 public static partial class RecommendationChunks
 {
     // r2: the chunks equal r1's, but rerank was scored again in this repository (decision 65).
-    public const string CorpusVersion = "iwgdf-2023.r2";
+    // r3: the same chunk texts; value rules, two new fields and the precise-site queries (decisions 88-90).
+    public const string CorpusVersion = "iwgdf-2023.r3";
 
     private const string HeaderRoot = "IWGDF 2023";
 

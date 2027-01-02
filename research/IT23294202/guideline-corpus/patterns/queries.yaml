@@ -7,9 +7,12 @@
 #
 # How a query string is built (Corpus/QueryTemplates.cs): the template's text, with each
 # {slot} replaced by the phrase for that slot's value. Every combination of the template's
-# slot values is built, so T1 = 5 × 3 = 15 strings, T2 = 15, T3 = 9, T4 = 5, T5 = 3:
-# 47 strings. Each string is stored once per filter listed for its template (decision 31):
-# 47 + 9 + 3 = 59 query keys. Key = SHA-256(text || '|' || filter) (WoundRag.Shared.QueryKey).
+# slot values is built, so T1 = 16 × 3 = 48 strings, T2 = 15, T3 = 9, T4 = 5, T5 = 3:
+# 80 strings. Each string is stored once per filter listed for its template (decision 31):
+# 80 + 9 + 3 = 92 query keys. Key = SHA-256(text || '|' || filter) (WoundRag.Shared.QueryKey).
+# Corpus r3 (decision 89): the precise ulcer sites, worded as the offloading guideline prints them
+# (metatarsal heads 2-5, digits 2-5, apex, rearfoot), so the lexical arm matches the right clauses.
+# Author, 26 Oct 2026: the site list confirmed.
 #
 # "not_recorded" has an EMPTY phrase: a field that was not assessed adds nothing to the
 # query. Withholding what needs it is the gate's job (Req(d) ⊆ Obs(x)), not retrieval's.
@@ -31,6 +34,17 @@
     "plantar_midfoot": ", located on the plantar midfoot"
     "plantar_hindfoot": ", located on the plantar hindfoot"
     "non_plantar": ", located on a non-plantar site"
+    "plantar_hallux": ", located on the plantar hallux"
+    "plantar_lesser_toes": ", located on the plantar side of digits 2-5"
+    "plantar_first_metatarsal_head": ", located on the plantar first metatarsal head"
+    "plantar_lesser_metatarsal_heads": ", located on the plantar metatarsal heads 2-5"
+    "plantar_forefoot_other": ", located elsewhere on the plantar forefoot"
+    "apex_hallux": ", located on the apex of the hallux"
+    "apex_lesser_toes": ", located on the apex of digits 2-5"
+    "dorsal": ", located on the dorsum of the foot, a non-plantar site"
+    "medial": ", located on the medial side of the foot, a non-plantar site"
+    "lateral": ", located on the lateral side of the foot, a non-plantar site"
+    "interdigital": ", located between the toes, a non-plantar site"
     "not_recorded": ""
   "protectiveSensation":
     "present": ", protective sensation present"

@@ -3,11 +3,9 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
-import '../../core/theme.dart';
-import '../../core/widgets.dart';
+import '../../core/ui/ui.dart';
+import '../../core/widgets.dart' show MediaFrame;
 import '../sync/data/queue_repository.dart';
-import '../sync/data/tables.dart';
-import '../sync/engine/sync_engine.dart';
 import 'analysis/wound_analyzer.dart';
 import 'assessment_detail_screen.dart';
 import 'assessment_draft.dart';
@@ -15,45 +13,6 @@ import 'assessment_view.dart';
 import 'media_store.dart';
 
 enum StepState { pending, active, done, attention }
-
-/// What the guidance step says for the queue status and the last sync. Null while it is simply still working. The reason a sync
-/// gave ([SyncReport.detail]) is shown, so that a problem can be found from the screen instead of from the server's logs.
-@visibleForTesting
-(StepState, String?)? describeAdviceWait(QueueStatus? status, SyncReport report) {
-  String withDetail(String text) => report.detail == null || report.detail!.isEmpty ? text : '$text (${report.detail})';
-  if (status == QueueStatus.complete || status == QueueStatus.superseded) return (StepState.done, null);
-  if (status == QueueStatus.rejected) return (StepState.attention, withDetail('The server did not accept this assessment.'));
-  if (status == QueueStatus.adviceDeferred) {
-    return (
-      StepState.attention,
-      'The guideline service could not answer yet. It tries again by itself; the assessment is saved and synced.',
-    );
-  }
-  switch (report.outcome) {
-    case SyncOutcome.offline || SyncOutcome.serverBusy || SyncOutcome.backingOff:
-      return (StepState.attention, withDetail('Offline or the server is busy: the assessment is saved, and guidance will arrive once it syncs.'));
-    case SyncOutcome.needsSignIn:
-      return (StepState.attention, 'Sign in again to sync. The assessment is saved.');
-    default:
-      return null;
-  }
-}
-
-/// The guidance did not arrive in time: say what the last sync said.
-@visibleForTesting
-(StepState, String?) describeAdviceTimeout(SyncReport report) => (
-  StepState.attention,
-  'Synced, but still waiting for guidance (last sync: ${report.outcome.name}'
-      '${report.detail == null || report.detail!.isEmpty ? '' : ', ${report.detail}'}). It will appear when it is ready.',
-);
-
-/// Something unexpected went wrong while waiting: show what it was, cut to a readable length.
-@visibleForTesting
-(StepState, String?) describeAdviceError(Object error) {
-  final text = '$error'.replaceAll(RegExp(r'\s+'), ' ');
-  final short = text.length > 140 ? '${text.substring(0, 140)}…' : text;
-  return (StepState.attention, 'The assessment is saved, but checking for guidance failed: ${error.runtimeType}: $short');
-}
 
 class _Step {
   _Step(this.label);
@@ -63,33 +22,29 @@ class _Step {
   String? note;
 }
 
-/// Runs the assessment. It saves to the encrypted queue first, then syncs and waits for advice.
-/// If the phone is offline, the assessment just waits in the queue.
+/// Runs the assessment on this phone and saves it to the encrypted queue, then opens the summary. The guidance is not waited
+/// for here: the summary fetches it in the background and says whether it is preparing, offline or ready.
 class ProcessingScreen extends StatefulWidget {
   const ProcessingScreen({
     super.key,
     required this.services,
     required this.draft,
-    this.adviceTimeout = const Duration(seconds: 45),
-    this.adviceRetry = const Duration(milliseconds: 2500),
+    this.openSummaryAfter = const Duration(milliseconds: 700),
   });
 
   final AppServices services;
   final AssessmentDraft draft;
-  final Duration adviceTimeout;
-  final Duration adviceRetry;
+
+  /// How long the finished steps stay on screen before the summary opens.
+  final Duration openSummaryAfter;
 
   @override
   State<ProcessingScreen> createState() => _ProcessingScreenState();
 }
 
 class _ProcessingScreenState extends State<ProcessingScreen> {
-  // The first four steps are the analyzer's own stages, then saving and the guidance.
-  final _steps = [
-    for (final stage in AnalysisStage.values) _Step(stage.label),
-    _Step('Saved on this phone'),
-    _Step('Evidence retrieval'),
-  ];
+  // The first four steps are the analyzer's own stages, then saving.
+  final _steps = [for (final stage in AnalysisStage.values) _Step(stage.label), _Step('Saved on this phone')];
   bool _finished = false;
   bool _saved = false;
 
@@ -106,7 +61,11 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
     if (bytes == null) return;
     try {
       final source = widget.services.analyzer;
-      await widget.services.media.save(widget.draft.assessmentId, bytes, source is WoundOutlineSource ? (source as WoundOutlineSource).takeOutline() : null);
+      await widget.services.media.save(
+        widget.draft.assessmentId,
+        bytes,
+        source is WoundOutlineSource ? (source as WoundOutlineSource).takeOutline() : null,
+      );
     } catch (_) {}
   }
 
@@ -142,19 +101,21 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
     _saved = true;
     await _keepPhoto();
     _set(4, StepState.done);
-
-    _set(5, StepState.active);
-    StepState state;
-    String? note;
-    try {
-      (state, note) = await _waitForAdvice();
-    } catch (e) {
-      // The assessment is already saved in the queue, so whatever went wrong here, it will still sync later. Say what it was.
-      (state, note) = describeAdviceError(e);
-    }
-    _set(5, state, note);
-    if (mounted) setState(() => _finished = true);
+    if (!mounted) return;
+    setState(() => _finished = true);
+    await Future<void>.delayed(widget.openSummaryAfter);
+    if (mounted) _openSummary();
   }
+
+  void _openSummary() => Navigator.of(context).pushReplacement(
+    MaterialPageRoute<void>(
+      builder: (_) => AssessmentDetailScreen(
+        services: widget.services,
+        assessmentId: widget.draft.assessmentId,
+        fromNewAssessment: true,
+      ),
+    ),
+  );
 
   /// Runs the on-device analysis, ticking off each stage as the analyzer reaches it. Returns false if it failed.
   /// Then the failed stage says why, and nothing is saved.
@@ -202,175 +163,126 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
     }
   }
 
-  Future<(StepState, String?)> _waitForAdvice() async {
-    final s = widget.services;
-    final deadline = DateTime.now().add(widget.adviceTimeout);
-    while (mounted) {
-      final report = await s.scheduler.syncNow();
-      final status = await _status();
-      final described = describeAdviceWait(status, report);
-      if (described != null) return described;
-      if (DateTime.now().isAfter(deadline)) return describeAdviceTimeout(report);
-      await Future<void>.delayed(widget.adviceRetry);
-    }
-    return (StepState.pending, null);
-  }
-
-  Future<QueueStatus?> _status() async {
-    for (final r in await widget.services.queue.all()) {
-      if (r.eventId == widget.draft.eventId) return r.status;
-    }
-    return null;
-  }
-
   @override
   Widget build(BuildContext context) {
+    final t = context.tokens;
     final done = _steps.where((s) => s.state == StepState.done).length;
     final pct = (done / _steps.length * 100).round();
+    final reduce = MediaQuery.disableAnimationsOf(context);
     return PopScope(
       canPop: _finished,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Analyzing Assessment'), automaticallyImplyLeading: _finished),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-          children: [
-            MediaFrame(
-              aspectRatio: 16 / 9,
-              child: AssessmentPhoto(
-                store: widget.services.media,
-                assessmentId: widget.draft.assessmentId,
-                bytes: widget.draft.capture.imageBytes,
-                fit: BoxFit.contain,
-              ),
-            ),
-            const SizedBox(height: 16),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LinearProgressIndicator(
-                value: done / _steps.length,
-                minHeight: 6,
-                backgroundColor: WoundColors.surfaceSunken,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _finished ? (_saved ? 'Analysis complete' : 'Not saved') : '$pct% complete',
-              key: const Key('progressLabel'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.w700, color: WoundColors.textSecondary),
-            ),
-            const SizedBox(height: 18),
-            for (var i = 0; i < _steps.length; i++) _TimelineItem(step: _steps[i], last: i == _steps.length - 1),
-            if (_finished) ...[
-              const SizedBox(height: 14),
-              if (_saved)
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(WoundRadii.m),
-                    boxShadow: WoundShadows.accent,
-                  ),
-                  child: FilledButton(
-                    key: const Key('viewResults'),
-                    onPressed: () => Navigator.of(context).pushReplacement(
-                      MaterialPageRoute<void>(
-                        builder: (_) => AssessmentDetailScreen(
-                          services: widget.services,
+        extendBodyBehindAppBar: true,
+        // No way back while it runs: leaving half way would lose the analysis before it is saved.
+        appBar: GlassAppBar(title: 'Analyzing Assessment', showBack: _finished),
+        body: WoundBackdrop(
+          child: BelowGlassAppBar(
+            // Short page: every part is built at once, so screen readers reach all of it without scrolling first.
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // The photo on the neutral grey, never on glass (rule 13).
+                  MediaFrame(
+                    aspectRatio: 16 / 9,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(22),
+                      child: ColoredBox(
+                        color: WoundTokens.imageSurface,
+                        child: AssessmentPhoto(
+                          store: widget.services.media,
                           assessmentId: widget.draft.assessmentId,
-                          fromNewAssessment: true,
+                          bytes: widget.draft.capture.imageBytes,
+                          fit: BoxFit.contain,
                         ),
                       ),
                     ),
-                    child: const Text('View results'),
                   ),
-                )
-              else
-                OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Back')),
-            ],
-            const SizedBox(height: 16),
-            NoticeStrip(
-              widget.services.analyzer is SampleWoundAnalyzer
-                  ? 'Prototype: calibration, segmentation, measurement and color analysis use demonstration values until '
-                      'the on-device pipeline is added. Saving and evidence retrieval are real.'
-                  : 'The photo was analysed on this phone and was not uploaded. Saving and evidence retrieval are real.',
-              icon: Icons.info_outline_rounded,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TimelineItem extends StatelessWidget {
-  const _TimelineItem({required this.step, required this.last});
-
-  final _Step step;
-  final bool last;
-
-  @override
-  Widget build(BuildContext context) {
-    final (Widget dot, Color fg, String status) = switch (step.state) {
-      StepState.pending => (
-        const Icon(Icons.schedule_rounded, size: 16, color: WoundColors.textTertiary),
-        WoundColors.textTertiary,
-        'Pending',
-      ),
-      StepState.active => (
-        const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-        WoundColors.accentDark,
-        'Processing…',
-      ),
-      StepState.done => (
-        const Icon(Icons.check_rounded, size: 16, color: WoundColors.success),
-        WoundColors.success,
-        'Completed',
-      ),
-      StepState.attention => (
-        const Icon(Icons.priority_high_rounded, size: 16, color: WoundColors.warning),
-        WoundColors.warning,
-        'Needs attention — ${step.note}',
-      ),
-    };
-    final bg = switch (step.state) {
-      StepState.done => WoundColors.successSoft,
-      StepState.attention => WoundColors.warningSoft,
-      StepState.active => WoundColors.accentSoft,
-      StepState.pending => WoundColors.surfaceAlt,
-    };
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Column(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
-                child: Center(child: dot),
-              ),
-              if (!last) Expanded(child: Container(width: 1.5, color: WoundColors.borderStrong)),
-            ],
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 5, bottom: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(step.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                  const SizedBox(height: 2),
-                  Text(
-                    status,
-                    key: Key('step-${step.label}'),
-                    style: TextStyle(fontSize: 12.5, color: fg, fontWeight: FontWeight.w600),
+                  const SizedBox(height: 14),
+                  SurfaceCard(
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                    child: Column(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween(end: done / _steps.length),
+                            duration: reduce ? Duration.zero : const Duration(milliseconds: 400),
+                            builder: (context, v, _) => LinearProgressIndicator(
+                              value: v,
+                              minHeight: 8,
+                              color: t.tint,
+                              backgroundColor: const Color(0xFFE6EAF0),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          _finished ? (_saved ? 'Analysis complete' : 'Not saved') : '$pct% complete',
+                          key: const Key('progressLabel'),
+                          textAlign: TextAlign.center,
+                          style: WoundText.subhead.copyWith(fontWeight: FontWeight.w700, color: t.mutedLabel),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SurfaceCard(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 2),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < _steps.length; i++)
+                          ProgressStep(
+                            label: _steps[i].label,
+                            status: switch (_steps[i].state) {
+                              StepState.pending => StepStatus.pending,
+                              StepState.active => StepStatus.active,
+                              StepState.done => StepStatus.done,
+                              StepState.attention => StepStatus.attention,
+                            },
+                            statusText: switch (_steps[i].state) {
+                              StepState.pending => 'Pending',
+                              StepState.active => 'Processing…',
+                              StepState.done => 'Completed',
+                              StepState.attention => 'Needs attention — ${_steps[i].note}',
+                            },
+                            statusKey: Key('step-${_steps[i].label}'),
+                            last: i == _steps.length - 1,
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (_finished) ...[
+                    const SizedBox(height: 14),
+                    if (_saved) ...[
+                      // The summary opens by itself; this is for a nurse quicker than the pause.
+                      FilledButton(
+                        key: const Key('viewResults'),
+                        onPressed: _openSummary,
+                        child: const Text('View results'),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'The summary opens by itself in a moment.',
+                        textAlign: TextAlign.center,
+                        style: WoundText.footnote.copyWith(fontSize: 12.5, color: t.secondaryLabel),
+                      ),
+                    ] else
+                      OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Back')),
+                  ],
+                  const SizedBox(height: 14),
+                  InlineNotice(
+                    text: widget.services.analyzer is SampleWoundAnalyzer
+                        ? 'Prototype: calibration, segmentation, measurement and color analysis use demonstration values until '
+                              'the on-device pipeline is added. Saving is real, and the guidance is prepared in the background.'
+                        : 'The photo was analysed on this phone and was not uploaded. The guidance is prepared in the background.',
                   ),
                 ],
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
