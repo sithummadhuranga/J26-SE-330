@@ -39,11 +39,13 @@ def _linear(rgb):
     return np.where(x <= 0.04045, x / 12.92, ((x + 0.055) / 1.055) ** 2.4)
 
 
-def shape_alpha(rgb, contour):
+def shape_alpha(rgb, contour, clip=True):
     """How much of each pixel near the shape is shape (0 to 1), not just in or out. A hard colour threshold puts the edge at a
     level that moves with blur, tilt and print; summing the share of every edge pixel does not (blur moves the share around
     but keeps the sum). The paper level is taken from a ring outside the shape and the fill level from its inside; the maths is done
-    in linear light, where blending two colours is a straight mix. Falls back to the hard shape when fill and paper look alike."""
+    in linear light, where blending two colours is a straight mix. Falls back to the hard shape when fill and paper look alike.
+    clip=False keeps shares a little below 0 and above 1: cutting them off throws away half of the photo noise, which made a
+    disc 0.7-1% too small at a noise of 2 grey levels. The default is kept for the results measured before 2026-12-20."""
     hard = np.zeros(rgb.shape[:2], np.uint8)
     cv2.drawContours(hard, [contour], -1, 1, -1)
     k = int(max(8, 0.04 * np.sqrt(hard.sum())))      # a margin wider than the blur of the photo
@@ -57,7 +59,8 @@ def shape_alpha(rgb, contour):
     if fill - paper < 0.1:
         return hard.astype(np.float32)
     near = cv2.dilate(hard, np.ones((2 * k + 1, 2 * k + 1), np.uint8))
-    return (np.clip((red - paper) / (fill - paper), 0, 1) * near).astype(np.float32)
+    share = (red - paper) / (fill - paper)
+    return ((np.clip(share, 0, 1) if clip else share) * near).astype(np.float32)
 
 
 def measure_photo(rgb, side_mm, truth=None):

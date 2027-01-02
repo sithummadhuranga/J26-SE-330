@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://j26-se-330/contracts/wound-event/1.0",
+  "$id": "https://j26-se-330/contracts/wound-event/1.1",
   "title": "Wound Event",
-  "description": "The one document exchanged at every sync boundary (architecture §5). Size cap of 16 KB is enforced by the gateway, not by this schema.",
+  "description": "The one document exchanged at every sync boundary (architecture §5). Size cap of 16 KB is enforced by the gateway, not by this schema. 1.1 (DRAFT, Member 3, 26 Oct 2026, not yet agreed): five more clinical keys, all required in a 1.1 event; a 1.0 event is still valid with its two.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10,7 +10,7 @@
     "patientRef", "deviceId", "facilityId", "capturedAt", "analytics", "clinicalAssessment"
   ],
   "properties": {
-    "schemaVersion": { "const": "1.0" },
+    "schemaVersion": { "enum": ["1.0", "1.1"] },
     "eventId": { "$ref": "#/$defs/uuidv7", "description": "Idempotency key for the whole pipeline. Client-generated." },
     "assessmentId": { "$ref": "#/$defs/uuidv7" },
     "revision": { "type": "integer", "minimum": 1, "description": "Edits create revision + 1; never updated in place." },
@@ -53,14 +53,31 @@
     "clinicalAssessment": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Every key is required. A missing key fails validation; it is never read as not_recorded. Final field list is an open item (§15).",
+      "description": "Every key of the event's version is required (1.0: two, 1.1: seven). A missing key fails validation; it is never read as not_recorded.",
       "required": ["pedalPulses", "protectiveSensation"],
       "properties": {
         "pedalPulses": { "$ref": "#/$defs/triState" },
-        "protectiveSensation": { "$ref": "#/$defs/triState" }
+        "protectiveSensation": { "$ref": "#/$defs/triState" },
+        "ulcerLocation": { "enum": ["plantar_hallux", "plantar_lesser_toes", "plantar_first_metatarsal_head", "plantar_lesser_metatarsal_heads", "plantar_forefoot_other", "plantar_midfoot", "plantar_hindfoot", "apex_hallux", "apex_lesser_toes", "dorsal", "medial", "lateral", "interdigital", "plantar_forefoot", "non_plantar", "not_recorded"], "description": "1.1: a precise site from the foot map, or a 1.0 group" },
+        "probeToBone": { "$ref": "#/$defs/triState" },
+        "infectionGrade": { "enum": ["uninfected", "mild", "moderate", "severe", "not_recorded"], "description": "1.1: IWGDF/IDSA grade" },
+        "toeDeformity": { "enum": ["flexible", "rigid", "none", "not_recorded"] },
+        "previousPlantarUlcer": { "enum": ["yes", "no", "not_recorded"] }
       }
     }
   },
+  "allOf": [
+    {
+      "if": { "properties": { "schemaVersion": { "const": "1.1" } }, "required": ["schemaVersion"] },
+      "then": {
+        "properties": {
+          "clinicalAssessment": {
+            "required": ["pedalPulses", "protectiveSensation", "ulcerLocation", "probeToBone", "infectionGrade", "toeDeformity", "previousPlantarUlcer"]
+          }
+        }
+      }
+    }
+  ],
   "$defs": {
     "uuidv7": {
       "type": "string",

@@ -1,7 +1,8 @@
 """Write the prediction masks for the DFUC2022 leaderboard: one PNG per image, named by the image id.
 
-The challenge asks for mask images named after the image they belong to, with 0 for background and 1 for ulcer. Each mask is
-saved at the size of its photo (some test photos are portrait, 480x640) and holds all detected ulcers merged, like the
+The challenge asks for mask images named after the image they belong to. Masks hold 0 for background and 255 for ulcer: the
+challenge text says 1 for ulcer, but the live leaderboard scored our 0/1 masks as Dice 0.009 and the same masks saved as 0/255
+as 0.6744 (2026-11-01), so it compares label values exactly and expects 255. Each mask is saved at the size of its photo (some test photos are portrait, 480x640) and holds all detected ulcers merged, like the
 validation numbers in eval_seg.py. Check the exact file naming on the challenge's submission page before uploading: the
 page text we could read says only "named using the image id".
 
@@ -18,6 +19,10 @@ import zipfile
 import cv2
 import numpy as np
 from ultralytics import YOLO
+
+from eval_seg import check_phone_head
+
+ULCER = 255  # label value of an ulcer pixel in the written masks (see the docstring)
 
 
 def main():
@@ -41,11 +46,12 @@ def main():
         results = model.predict([os.path.join(args.images, i + args.ext) for i in part], imgsz=640, conf=args.conf,
                                 retina_masks=True, device=args.device, verbose=False)
         assert len(results) == len(part)
+        check_phone_head(model)
         for i, r in zip(part, results):
             h, w = r.orig_shape
             mask = np.zeros((h, w), np.uint8)
             if r.masks is not None:
-                mask = (r.masks.data.cpu().numpy() > 0.5).any(axis=0).astype(np.uint8)
+                mask = (r.masks.data.cpu().numpy() > 0.5).any(axis=0).astype(np.uint8) * ULCER
             assert mask.shape == (h, w)
             empty += int(mask.sum() == 0)
             cv2.imwrite(os.path.join(args.out, i + ".png"), mask)
@@ -55,10 +61,10 @@ def main():
     for i in ids:
         m = cv2.imread(os.path.join(args.out, i + ".png"), cv2.IMREAD_UNCHANGED)
         h, w = cv2.imread(os.path.join(args.images, i + args.ext)).shape[:2]
-        if m is None or m.ndim != 2 or m.dtype != np.uint8 or m.shape != (h, w) or not set(np.unique(m)) <= {0, 1}:
+        if m is None or m.ndim != 2 or m.dtype != np.uint8 or m.shape != (h, w) or not set(np.unique(m)) <= {0, ULCER}:
             problems.append(i)
         else:
-            areas.append(m.mean())
+            areas.append((m == ULCER).mean())
     print(f"{len(ids)} masks written to {args.out}; unreadable or wrong shape/values: {len(problems)}; "
           f"images with no detection: {empty}; mean wound share of the image {100 * np.mean(areas):.2f}%")
     if problems:

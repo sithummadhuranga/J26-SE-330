@@ -9,9 +9,11 @@ public static class RecommendationRequestMapper
 {
     public const string NotRecorded = "not_recorded";
 
-    /// <summary>The clinicalAssessment keys the Recommendation Service requires (rag-request.schema.json).</summary>
+    /// <summary>The clinicalAssessment keys of rag-request 1.1: the six it requires, then its two optional ones
+    /// (DRAFT, Member 3). Sending all eight keeps "not recorded" explicit.</summary>
     public static readonly string[] RagClinicalFields =
-        ["ulcerLocation", "protectiveSensation", "pedalPulses", "probeToBone", "infectionGrade", "woundBedLabels"];
+        ["ulcerLocation", "protectiveSensation", "pedalPulses", "probeToBone", "infectionGrade", "woundBedLabels",
+         "toeDeformity", "previousPlantarUlcer"];
 
     public static RecommendationRequest Build(AssessmentContext ctx) => new(
         RecommendationRequest.CurrentContractVersion,

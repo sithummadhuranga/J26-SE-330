@@ -54,7 +54,7 @@ public class PromptTests
     [Fact]
     public void Every_word_the_corpus_holds_has_a_phrase_and_no_measured_number_appears()
     {
-        foreach (var (slot, words) in SlotVocabularyTests.R2Words)
+        foreach (var (slot, words) in SlotVocabularyTests.CorpusWords)
             foreach (var word in words)
             {
                 var slots = Slots(QuerySlots.NotStalled);
@@ -64,6 +64,20 @@ public class PromptTests
                 // The one number allowed is the rule's own threshold in the stalled phrase.
                 Assert.DoesNotMatch("[0-9]", line.Replace("less than 50% after 4 weeks", ""));
             }
+    }
+
+    [Fact]
+    public void Every_ulcer_site_the_gate_knows_has_its_own_phrase()
+    {
+        var phrases = new HashSet<string>();
+        foreach (var site in ClinicalValues.KnownValues(GateFields.UlcerLocation))
+        {
+            var slots = Slots(QuerySlots.NotStalled);
+            slots[GateFields.UlcerLocation] = site;
+            var line = FindingsSummary.Build(slots, R2Rule);
+            Assert.True(phrases.Add(line.Split(';')[0]), $"{site} shares its phrase with another site");
+            Assert.DoesNotMatch("[0-9]", line);
+        }
     }
 
     [Fact]

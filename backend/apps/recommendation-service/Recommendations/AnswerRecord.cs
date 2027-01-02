@@ -18,7 +18,7 @@ public static class AnswerRecord
         var decisions = outcome.Gate.Decisions.ToDictionary(d => d.ChunkId, StringComparer.Ordinal);
         var retrievals = outcome.Queries.SelectMany(q => q.Search.Hits.Select(h => new RetrievalRow(q.Search.QueryKey, h.ChunkId, h.ChunkHash,
             h.RrfRank, q.Scores.TryGetValue(h.ChunkId, out var score) ? score : null, decisions[h.ChunkId].Admissible,
-            [.. decisions[h.ChunkId].MissingFields]))).ToList();
+            [.. decisions[h.ChunkId].MissingFields], [.. decisions[h.ChunkId].NotApplicableFields]))).ToList();
 
         var audit = composed.Generation.Attempts.Select(a => new AuditRow("generation_attempt", a.Provider, a.RequestedModel, a.Reply.ReportedModel,
             a.Attempt, a.Outcome, a.Reply.InputTokens, a.Reply.OutputTokens, a.Reply.LatencyMs, JsonSerializer.Serialize(new
@@ -34,7 +34,8 @@ public static class AnswerRecord
             rerankMode = outcome.RerankMode,
             promptHash = composed.PromptHash,
             delivered = composed.Delivered.Count,
-            withheld = outcome.Gate.Decisions.Count(d => !d.Admissible),
+            withheld = outcome.Gate.Decisions.Count(d => d.MissingFields.Count > 0),
+            notApplicable = outcome.Gate.NotApplicable.Count,
             alert = composed.Generation.Alert,
             retrievalMs = timing.RetrievalMs,
             composeMs = timing.ComposeMs,
@@ -44,6 +45,6 @@ public static class AnswerRecord
             timing.ReceivedAt, timing.AnsweredAt, retrievals, composed.Generation.Mode, outcome.RetrievalMode, body,
             [.. composed.Delivered.Select(d => new CitationRow(d.Tag, d.Passage.ChunkId, d.Passage.ChunkHash))], audit,
             new ChatContext(composed.Findings, [.. GateFields.Gateable.Where(outcome.Observed.Contains)],
-                [.. outcome.Gate.Refusals.Select(r => r.MissingField)]));
+                [.. outcome.Gate.Refusals.Select(r => r.MissingField)], outcome.Values));
     }
 }

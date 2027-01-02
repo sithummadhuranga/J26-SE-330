@@ -11,6 +11,10 @@ public class ClinicalAssessmentTests
     internal static ClinicalAssessment AllRecorded() =>
         new("plantar_forefoot", "absent", "present", "absent", "mild", ["granulation"]);
 
+    // Every field the gate reads, the 1.1 optional ones included.
+    internal static ClinicalAssessment EveryGateFieldRecorded() =>
+        new("plantar_forefoot", "absent", "present", "absent", "mild", ["granulation"], toeDeformity: "none", previousPlantarUlcer: "no");
+
     internal static ClinicalAssessment NothingRecorded() =>
         new(GateFields.NotRecorded, GateFields.NotRecorded, GateFields.NotRecorded, GateFields.NotRecorded, GateFields.NotRecorded, null);
 
@@ -42,6 +46,29 @@ public class ClinicalAssessmentTests
         Assert.All(GateFields.RequestFields, f => Assert.True(AllRecorded().IsRecorded(f)));
         Assert.All(GateFields.RequestFields, f => Assert.False(NothingRecorded().IsRecorded(f)));
     }
+
+    [Fact]
+    public void The_optional_fields_are_not_recorded_unless_given()
+    {
+        var c = AllRecorded();
+        Assert.All(GateFields.OptionalRequestFields, f => Assert.False(c.IsRecorded(f)));
+        Assert.All(GateFields.OptionalRequestFields, f => Assert.Equal(GateFields.NotRecorded, c.ValueOf(f)));
+    }
+
+    [Fact]
+    public void The_optional_fields_keep_the_value_given()
+    {
+        var c = new ClinicalAssessment("plantar_hallux", "absent", "present", "negative", "uninfected", null, toeDeformity: "flexible", previousPlantarUlcer: "no");
+        Assert.Equal("flexible", c.ValueOf(GateFields.ToeDeformity));
+        Assert.Equal("no", c.ValueOf(GateFields.PreviousPlantarUlcer));
+        Assert.True(c.IsRecorded(GateFields.ToeDeformity));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void A_blank_optional_value_is_refused_like_any_other(string value) =>
+        Assert.ThrowsAny<ArgumentException>(() => new ClinicalAssessment("plantar_hallux", "absent", "present", "negative", "uninfected", null, toeDeformity: value));
 
     [Fact]
     public void Wound_bed_labels_recorded_as_an_empty_list_are_still_recorded() =>

@@ -62,6 +62,9 @@ class _WoundCdssAppState extends State<WoundCdssApp> {
     title: 'WoundAI',
     debugShowCheckedModeBanner: false,
     theme: woundTheme(),
+    // Dark themes are switched on once the screens read colours from WoundTokens; until then the older screens
+    // hard-code light colours and would be unreadable on a dark background.
+    highContrastTheme: woundHighContrastTheme(),
     scrollBehavior: const WoundScrollBehavior(),
     home: switch (_signedIn) {
       null => const Scaffold(body: Center(child: CircularProgressIndicator())),

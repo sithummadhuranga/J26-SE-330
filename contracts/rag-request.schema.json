@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://j26-se-330/contracts/rag-request/1.0",
-  "title": "Recommendation Request (RAG contract v1.0)",
-  "description": "Body of POST /v1/recommendations on Member 3's Recommendation Service (architecture §10.2). Built by the orchestrator's BuildContext step. No identifiers cross this boundary: caseId is the assessment UUID, never patientRef, deviceId or facilityId, and fitzpatrickClass is dropped (data minimisation). Every clinical field allows not_recorded; a missing key is a 422.",
+  "$id": "https://j26-se-330/contracts/rag-request/1.1",
+  "title": "Recommendation Request (RAG contract v1.1)",
+  "description": "Body of POST /v1/recommendations on Member 3's Recommendation Service (architecture §10.2). Built by the orchestrator's BuildContext step. No identifiers cross this boundary: caseId is the assessment UUID, never patientRef, deviceId or facilityId, and fitzpatrickClass is dropped (data minimisation). Every clinical field allows not_recorded; a missing required key is a 422. 1.1 (DRAFT, Member 3, 26 Oct 2026, not yet agreed): precise ulcer sites and two optional fields, toeDeformity and previousPlantarUlcer; an absent optional field means not_recorded. A 1.0 body is still valid.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contractVersion", "caseId", "revision", "capturedAt", "receivedAt", "woundAnalytics", "clinicalAssessment", "healingHistory"],
   "properties": {
-    "contractVersion": { "const": "1.0" },
+    "contractVersion": { "enum": ["1.0", "1.1"] },
     "caseId": { "type": "string", "format": "uuid", "description": "= assessmentId" },
     "revision": { "type": "integer", "minimum": 1 },
     "capturedAt": { "type": "string", "format": "date-time" },
@@ -47,7 +47,7 @@
       "description": "Field list is an open team item (§15). Listed fields follow §10.2.",
       "required": ["ulcerLocation", "protectiveSensation", "pedalPulses", "probeToBone", "infectionGrade", "woundBedLabels"],
       "properties": {
-        "ulcerLocation": { "type": "string", "description": "Value set to be agreed; includes not_recorded" },
+        "ulcerLocation": { "type": "string", "description": "1.0 words plantar_forefoot, plantar_midfoot, plantar_hindfoot, non_plantar, or not_recorded; 1.1 adds the precise sites plantar_hallux, plantar_lesser_toes, plantar_first_metatarsal_head, plantar_lesser_metatarsal_heads, plantar_forefoot_other, apex_hallux, apex_lesser_toes, dorsal, medial, lateral, interdigital. The service answers 422 for a word its corpus does not hold." },
         "protectiveSensation": { "$ref": "#/$defs/triState" },
         "pedalPulses": { "$ref": "#/$defs/triState" },
         "probeToBone": { "$ref": "#/$defs/triState" },
@@ -58,7 +58,9 @@
             { "type": "array", "items": { "type": "string" } }
           ],
           "description": "To be agreed with Member 1 (colourRegions are unlabelled clusters today)"
-        }
+        },
+        "toeDeformity": { "enum": ["flexible", "rigid", "none", "not_recorded"], "description": "1.1, optional: a toe deformity such as a hammertoe" },
+        "previousPlantarUlcer": { "enum": ["yes", "no", "not_recorded"], "description": "1.1, optional: a healed plantar foot ulcer in the history" }
       }
     },
     "healingHistory": {

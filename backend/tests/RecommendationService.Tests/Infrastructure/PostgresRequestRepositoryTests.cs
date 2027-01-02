@@ -65,6 +65,42 @@ public sealed class PostgresRequestRepositoryTests : IDisposable
     }
 
     [DatabaseFact]
+    public async Task A_not_applicable_verdict_and_the_recorded_values_are_stored()
+    {
+        var repo = new PostgresRequestRepository(_db);
+        await using var t = await BeginAsync();
+        var caseId = Guid.NewGuid();
+        var answer = t.Answer(caseId, new string('c', 64)) with
+        {
+            Retrievals = [new RetrievalRow("k-test", "PAD-R17", t.Hash17, 1, 0.5, false, [], ["ulcerLocation"])],
+            Chat = new ChatContext("Findings: placeholder.", ["ulcerLocation"], [], new Dictionary<string, string> { ["ulcerLocation"] = "plantar_hallux" }),
+        };
+        Assert.Equal(SaveStatus.Saved, (await repo.SaveAsync(t.Conn, t.Tx, answer, CancellationToken.None)).Status);
+
+        await using var cmd = new NpgsqlCommand("""
+            SELECT r.not_applicable_fields, c.observed_values::text FROM rag.retrievals r JOIN rag.chat_contexts c USING (request_id)
+            WHERE r.request_id = $1
+            """, t.Conn, t.Tx);
+        cmd.Parameters.AddWithValue(answer.RequestId);
+        await using var reader = await cmd.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal(["ulcerLocation"], reader.GetFieldValue<string[]>(0));
+        Assert.Equal("{\"ulcerLocation\": \"plantar_hallux\"}", reader.GetString(1));
+    }
+
+    [DatabaseFact]
+    public async Task A_row_both_missing_a_field_and_excluded_is_refused_by_the_schema()
+    {
+        var repo = new PostgresRequestRepository(_db);
+        await using var t = await BeginAsync();
+        var answer = t.Answer(Guid.NewGuid(), new string('d', 64)) with
+        {
+            Retrievals = [new RetrievalRow("k-test", "PAD-R17", t.Hash17, 1, 0.5, false, ["pedalPulses"], ["ulcerLocation"])],
+        };
+        await Assert.ThrowsAsync<PostgresException>(() => repo.SaveAsync(t.Conn, t.Tx, answer, CancellationToken.None));
+    }
+
+    [DatabaseFact]
     public async Task One_save_writes_every_table_and_the_body_is_found_again()
     {
         var repo = new PostgresRequestRepository(_db);

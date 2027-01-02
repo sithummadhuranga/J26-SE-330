@@ -19,6 +19,18 @@ public static class FindingsSummary
             ["plantar_midfoot"] = "ulcer on the plantar midfoot",
             ["plantar_hindfoot"] = "ulcer on the plantar hindfoot",
             ["non_plantar"] = "ulcer on a non-plantar site",
+            // Contract 1.1's precise sites (decision 89).
+            ["plantar_hallux"] = "ulcer on the plantar hallux",
+            ["plantar_lesser_toes"] = "ulcer on the plantar side of the second to fifth toes",
+            ["plantar_first_metatarsal_head"] = "ulcer on the plantar first metatarsal head",
+            ["plantar_lesser_metatarsal_heads"] = "ulcer on the plantar second to fifth metatarsal heads",
+            ["plantar_forefoot_other"] = "ulcer on another part of the plantar forefoot",
+            ["apex_hallux"] = "ulcer on the apex of the hallux",
+            ["apex_lesser_toes"] = "ulcer on the apex of the second to fifth toes",
+            ["dorsal"] = "ulcer on the dorsal foot",
+            ["medial"] = "ulcer on the medial foot",
+            ["lateral"] = "ulcer on the lateral foot",
+            ["interdigital"] = "ulcer between the toes",
             [GateFields.NotRecorded] = "ulcer location not recorded",
         },
         [GateFields.ProtectiveSensation] = new()

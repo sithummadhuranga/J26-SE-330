@@ -1,4 +1,4 @@
-// The safety net for refactoring: the rows `load` builds today must equal the frozen iwgdf-2023.r2 rows, table by
+// The safety net for refactoring: the rows `load` builds today must equal the loaded rows of the version it builds (r3), table by
 // table. Rows are compared as (key, SHA-256 of every column), so a failure names keys and hashes, never text.
 
 using System.Globalization;
@@ -34,12 +34,13 @@ public class FrozenCorpusRegressionTests(LoadFixture fixture) : IClassFixture<Lo
         Set.Chunks.Select(c => Row(c.ChunkId, c.ChunkType, c.SubGuideline, c.Section, c.RecommendationId, c.ParentChunkId,
             c.RationaleChunkId, c.ContextHeader, c.Text, c.VariantText, c.Source, c.PdfIndex, c.PdfIndexEnd, c.ChunkHash,
             c.TokenCount, c.Embedding, c.ReqPrerequisites, c.MentionedFields, c.Polarity, c.GradeStrength, c.GradeCertainty,
-            c.IsBestPractice, c.BodyLabel, c.ListLabel, c.AliasLabels, c.TextDivergence, c.SplitConnector)),
+            c.IsBestPractice, c.BodyLabel, c.ListLabel, c.AliasLabels, c.TextDivergence, c.SplitConnector, new Json(c.ReqValuesJson))),
         """
         SELECT chunk_id, chunk_type, sub_guideline, section, recommendation_id, parent_chunk_id, rationale_chunk_id,
                context_header, text, variant_text, source, pdf_index, pdf_index_end, chunk_hash, token_count,
                embedding::text AS embedding, req_prerequisites, mentioned_fields, polarity, grade_strength,
-               grade_certainty, is_best_practice, body_label, list_label, alias_labels, text_divergence, split_connector
+               grade_certainty, is_best_practice, body_label, list_label, alias_labels, text_divergence, split_connector,
+               req_values::text AS req_values
         FROM rag.guideline_chunks WHERE corpus_version = @v
         """);
 
@@ -97,7 +98,7 @@ public class FrozenCorpusRegressionTests(LoadFixture fixture) : IClassFixture<Lo
                     values[i] = reader.IsDBNull(i) ? null : reader.GetName(i) switch
                     {
                         "embedding" => ParseVector(reader.GetString(i)),
-                        "slot_values" => new Json(reader.GetString(i)),
+                        "slot_values" or "req_values" => new Json(reader.GetString(i)),
                         _ => reader.GetValue(i),
                     };
                 stored.Add(Row(values));
