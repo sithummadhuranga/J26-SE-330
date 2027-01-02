@@ -110,6 +110,34 @@ class RevisedTest(unittest.TestCase):
         self.assertLess(abs(r["error_pct"]), 0.5)
 
 
+class LayoutTest(unittest.TestCase):
+    """The disc is looked for where the card's design puts it."""
+
+    def test_flat_cards_are_measured_within_half_a_percent_beside_a_larger_red_patch(self):
+        for name in TC.TESTED:
+            for area in CS.AREAS:
+                rgb, true = photo_of(name, area, tilt=20.0, direction=70.0, patch=True)
+                r = MC.measure(rgb, {f"{name}_{area:.0f}": true}, layout=True)
+                self.assertEqual((r["status"], r["arrangement"], r["nominal"]), ("ok", name, area))
+                self.assertLess(abs(r["error_pct"]), 0.5, (name, area))
+
+    def test_a_pale_disc_that_the_fixed_redness_limit_loses_is_found(self):
+        rgb, true = photo_of("strips_inline", 400.0)
+        grey = rgb.mean(axis=2, keepdims=True)
+        pale = np.clip(grey + 0.25 * (rgb - grey), 0, 255).astype(np.uint8)
+        areas = {"strips_inline_400": true}
+        self.assertEqual(MC.measure(pale, areas, revised=True)["status"], "no red disc")
+        r = MC.measure(pale, areas, layout=True)
+        self.assertEqual(r["status"], "ok")
+        self.assertLess(abs(r["error_pct"]), 1.0)
+
+    def test_a_card_without_a_disc_or_a_photo_without_a_card_says_so(self):
+        rgb, _ = photo_of("strips_inline", 400.0)
+        grey = np.repeat(rgb.min(axis=2, keepdims=True), 3, axis=2)
+        self.assertEqual(MC.measure(grey, {}, layout=True)["status"], "no red disc")
+        self.assertIn("no sticker", MC.measure(np.full((600, 800, 3), 120, np.uint8), {}, layout=True)["status"])
+
+
 class AnalysisTest(unittest.TestCase):
     def rows(self, sticker, strips):
         return [dict(status="ok", phone=p, condition=c, nominal=str(a), arrangement=n, error_pct=str(s * (v + 0.1 * k + 0.01 * a / 100)))
