@@ -118,10 +118,20 @@ class AnalysisTest(unittest.TestCase):
 
     def test_the_verdicts_follow_the_written_rules(self):
         v = AC.verdicts(self.rows((1.0, 12.0), (1.5, 3.0)))
-        self.assertEqual((v["curved_better"], v["flat_not_worse"]), (True, True))
-        self.assertAlmostEqual(v["curved"][0], -9.0)
+        self.assertEqual((v["curved"]["holds"], v["flat"]["holds"]), (True, True))
+        self.assertAlmostEqual(v["curved"]["interval"][0], -9.0)
         v = AC.verdicts(self.rows((1.0, 3.0), (3.5, 3.0)))
-        self.assertEqual((v["curved_better"], v["flat_not_worse"]), (False, False))
+        self.assertEqual((v["curved"]["holds"], v["flat"]["holds"]), (False, False))
+
+    def test_a_question_is_not_answered_when_the_strips_are_measured_in_too_few_photos(self):
+        rows = self.rows((1.0, 12.0), (1.5, 3.0))
+        lost = [r for r in rows if r["condition"] in AC.CURVED and r["arrangement"] == AC.B][:4]    # 20 of 24 left
+        for r in lost:
+            r.update(status="no red disc", arrangement="", error_pct="")
+        v = AC.verdicts(rows)
+        self.assertEqual((v["curved"]["answered"], v["curved"]["holds"]), (False, False))
+        self.assertAlmostEqual(v["curved"]["share"][AC.B], 20 / 24)
+        self.assertTrue(v["flat"]["holds"])
 
     def test_the_interval_is_the_textbook_one(self):
         d = np.arange(12.0)
