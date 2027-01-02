@@ -105,6 +105,11 @@ void main() {
   testWidgets('sample photos are shown in a grid with the privacy line', (tester) async {
     await tester.pumpWidget(app(loadSamples: () async => samples));
     await settle(tester);
+    int loaded() => tester.widgetList<RawImage>(find.byType(RawImage)).where((r) => r.image != null).length;
+    for (var i = 0; i < 10 && loaded() < 3; i++) {
+      await settle(tester);
+    }
+    expect(loaded(), 3);
     expect(find.byType(Image), findsNWidgets(3));
     expect(find.textContaining('Tap a photo to measure it'), findsOneWidget);
     expect(find.textContaining('not in the gallery'), findsOneWidget);

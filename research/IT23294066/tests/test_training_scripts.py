@@ -63,7 +63,7 @@ class TrainSegTest(unittest.TestCase):
         self.assertTrue(kw["deterministic"])
         self.assertFalse(kw["exist_ok"])                                     # never overwrite an earlier run
         self.assertEqual(kw["name"], "run1")
-        self.assertEqual(kw["project"], "/tmp/runs")
+        self.assertEqual(kw["project"], os.path.abspath("/tmp/runs"))
         self.assertEqual((kw["degrees"], kw["fliplr"], kw["flipud"], kw["hsv_v"]), (15.0, 0.5, 0.5, 0.1))
         with open(os.path.join(save, "args.json")) as f:
             meta = json.load(f)

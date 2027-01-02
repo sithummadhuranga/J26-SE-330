@@ -8,6 +8,7 @@ import 'package:melanin_wound_cdss/features/measurement/demo/analysis_session.da
 import 'package:melanin_wound_cdss/features/measurement/measurement_pipeline.dart';
 import 'package:melanin_wound_cdss/features/measurement/wound_segmenter.dart';
 import 'package:melanin_wound_cdss/features/measurement/yolo_seg_postprocess.dart';
+import 'package:path/path.dart' as p;
 
 // A 4 x 2 PNG: red, green, blue, white / black, grey, yellow, cyan.
 const tinyPng = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAIAAADwyuo0AAAAGklEQVR4nGP4z8DAAMb//4MohoaGBhDj/38AhaALd0K3BmMAAAAASUVORK5CYII=';
@@ -126,7 +127,7 @@ void main() {
         File('${dir.path}/$n').writeAsBytesSync([0]);
       }
       Directory('${dir.path}/sub.jpg').createSync();                        // a folder is not a photo
-      expect((await DemoEngine.samplePhotos()).map((f) => f.path.split('/').last).toList(), ['a.JPG', 'b.png', 'd.jpeg', 'e.PNG']);
+      expect((await DemoEngine.samplePhotos()).map((f) => p.basename(f.path)).toList(), ['a.JPG', 'b.png', 'd.jpeg', 'e.PNG']);
     });
 
     test('a missing model gives a clear message and an engine that is not ready', () async {
